@@ -71,7 +71,7 @@ advancedmd-token-management/
 │       ├── SOUL.md              # Personality + boundaries
 │       ├── TOOLS.md             # API tool instructions
 │       ├── VOICE.md             # Speaking style
-│       ├── KNOWLEDGE.md         # Practice info (Abita Eye)
+│       ├── KNOWLEDGE.md         # Practice info (legacy Abita fork; not loaded at runtime)
 │       └── CHANGELOG.md         # Prompt change history
 ├── Dockerfile                   # Multi-stage build for Railway
 ├── go.mod
@@ -188,18 +188,18 @@ Names are automatically stripped of diacritical marks (e.g., "López" → "Lopez
   "email": "john@example.com",
   "street": "123 Main St",
   "aptSuite": "",
-  "city": "Spring Hill",
-  "state": "FL",
-  "zip": "34609",
+  "city": "McKinney",
+  "state": "TX",
+  "zip": "75069",
   "sex": "male",
-  "insurance": "Humana Medicare",
+  "insurance": "Humana",
   "coverageType": "medical",
   "subscriberName": "John Smith",
   "subscriberNum": "H12345678"
 }
 ```
 
-`coverageType` is optional. Omit it or send `"medical"` for normal ophthalmology coverage. Send `"routine_vision"` only for Spring Hill routine-vision registration when the agent has already confirmed an accepted vision plan; this uses the separate vision carrier map and returns `routing: "optical_only"`.
+`coverageType` is optional. Omit it or send `"medical"` for standard medical coverage. `routine_vision` is reserved for future routine-vision lanes; no Exult office currently runs an optical column.
 
 **Responses:**
 
@@ -209,7 +209,7 @@ Names are automatically stripped of diacritical marks (e.g., "López" → "Lopez
 | `partial` | Patient created but insurance failed/rejected |
 | `error` | Validation or AMD failure |
 
-Response includes `preauthRequired: true` when the patient's insurance requires preauthorization (United Healthcare HMO, Aetna HMO, Florida Blue Medicare HMO, Cigna HMO, Tricare Prime, Tricare Forever).
+Response includes `preauthRequired: true` when the patient's insurance requires preauthorization. Today no Exult carrier is flagged for preauth in `internal/domain/insurance.go` — flip `PreauthRequired: true` on the relevant entries as Gautam confirms which carriers need it.
 
 ### POST /api/scheduler/availability
 
@@ -219,27 +219,27 @@ Returns available appointment slots. Fetches appointments and block holds concur
 ```json
 {
   "date": "2026-03-03",
-  "provider": "Bach",
-  "office": "spring hill",
-  "routing": "bach_only",
+  "provider": "Bhargava",
+  "office": "mckinney",
+  "routing": "accepted",
   "preauthRequired": true
 }
 ```
 
-Only `date` is required. `routing` comes from verify/add-patient response for medical visits. Empty routing defaults to medical `all_three`; Spring Hill routine-vision availability must pass `routing: "optical_only"` to return the optometry column. When `preauthRequired` is `true`, the server enforces a 14-day minimum lead time — if the requested date is less than 14 days out, it auto-advances to the earliest allowed date.
+Only `date` is required. `routing` comes from verify/add-patient response. Empty routing defaults to `accepted`; `optical_only` is reserved for future routine-vision columns. When `preauthRequired` is `true`, the server enforces a 14-day minimum lead time — if the requested date is less than 14 days out, it auto-advances to the earliest allowed date.
 
 **Response:**
 ```json
 {
   "searchedDate": "2026-03-03",
   "date": "Monday, March 3, 2026",
-  "location": "ABITA EYE GROUP SPRING HILL",
+  "location": "EXULT HEALTHCARE MCKINNEY",
   "providers": [
     {
-      "name": "Dr. Austin Bach",
-      "columnId": 1513,
-      "profileId": 620,
-      "facility": "ABITA EYE GROUP SPRING HILL",
+      "name": "Dr. Deepika Bhargava",
+      "columnId": 3325,
+      "profileId": 4579,
+      "facility": "EXULT HEALTHCARE MCKINNEY",
       "slotDuration": 30,
       "totalAvailable": 12,
       "firstAvailable": "8:00 AM",
@@ -270,7 +270,7 @@ The distinction between checks 3 and 4 matters: `maxApptsPerSlot=2` means two ap
 {
   "searchedDate": "2026-05-15",
   "date": "",
-  "location": "ABITA EYE GROUP SPRING HILL",
+  "location": "EXULT HEALTHCARE MCKINNEY",
   "message": "No availability found within 14 days of requested date",
   "providers": []
 }
@@ -304,9 +304,9 @@ Retrieves appointments for a verified patient. Queries all allowed provider colu
     {
       "date": "Thursday, March 12, 2026",
       "time": "12:00 PM",
-      "provider": "Dr. Austin Bach",
+      "provider": "Dr. Deepika Bhargava",
       "type": "New Adult Medical",
-      "facility": "Abita Eye Group Spring Hill",
+      "facility": "Exult Healthcare McKinney",
       "confirmed": false
     }
   ],
@@ -325,16 +325,16 @@ Books an appointment in AdvancedMD. Handles appointment type → color mapping, 
 {
   "patientId": "17604634",
   "patientName": "Jane Smith",
-  "columnId": 1513,
-  "profileId": 620,
+  "columnId": 3325,
+  "profileId": 4579,
   "startDatetime": "2026-03-20T09:00",
   "duration": 30,
   "appointmentTypeId": 1006,
-  "routing": "all_three"
+  "routing": "accepted"
 }
 ```
 
-All fields except `patientName` and `routing` are required. `patientName` is supplied by the verified agent session when available. `columnId`, `profileId`, `startDatetime`, and `duration` come directly from the `get_availability` response. `routing` should match the availability request; routine-vision bookings require `optical_only`. `appointmentTypeId` is determined by the LLM based on patient age and visit type:
+All fields except `patientName` and `routing` are required. `patientName` is supplied by the verified agent session when available. `columnId`, `profileId`, `startDatetime`, and `duration` come directly from the `get_availability` response. `routing` should match the availability request. `appointmentTypeId` is determined by the LLM based on patient age and visit type:
 
 | Type ID | Name | When |
 |---------|------|------|
@@ -343,13 +343,10 @@ All fields except `patientName` and `routing` are required. `patientName` is sup
 | 1007 | Established Adult Medical | Follow-up, 18+ |
 | 1005 | Established Pediatric Medical | Follow-up, under 18 |
 | 1008 | Post Op | Post-op visit, any age |
-| 1010 | New Adult Vision | Routine vision, new patient, 18+ |
-| 3364 | Established Adult Vision | Routine vision, existing patient, 18+ |
-| 4244 | New Pediatric Vision | Routine vision, new patient, under 18 |
-| 4245 | Established Pediatric Vision | Routine vision, existing patient, under 18 |
-| 6167 | Crystal River New Patient | Crystal River new patient |
-| 6169 | Crystal River Established Patient | Crystal River established patient |
-| 6168 | Crystal River Post Op | Crystal River post-op |
+| 1010 | New Adult Vision | Routine vision, new patient, 18+ (reserved — no optical column today) |
+| 3364 | Established Adult Vision | Routine vision, existing patient, 18+ (reserved) |
+| 4244 | New Pediatric Vision | Routine vision, new patient, under 18 (reserved) |
+| 4245 | Established Pediatric Vision | Routine vision, existing patient, under 18 (reserved) |
 
 **Responses:**
 
@@ -365,8 +362,8 @@ All fields except `patientName` and `routing` are required. `patientName` is sup
   "appointmentId": 9570300,
   "patientId": "17604634",
   "patientName": "Jane Smith",
-  "providerName": "Dr. Austin Bach",
-  "locationName": "Spring Hill",
+  "providerName": "Dr. Deepika Bhargava",
+  "locationName": "McKinney",
   "startDatetime": "2026-03-20T09:00",
   "duration": 30,
   "appointmentTypeId": 1006,
@@ -376,12 +373,12 @@ All fields except `patientName` and `routing` are required. `patientName` is sup
 ```
 
 **Server-side handling:**
-- Maps `appointmentTypeId` → color for medical, routine vision, and Crystal River-specific types
+- Maps `appointmentTypeId` → color for medical and (reserved) routine-vision types
 - Sets `facilityId` from the office config and `episodeId: 1` automatically
 - Wraps type as `[{id: X}]` for AMD's expected format
 - Validates `columnId` against the office's allowed columns
-- Validates `columnId` against the requested routing lane, so Spring Hill medical bookings cannot use the routine-vision column
-- Validates appointment-type lane: `optical_only` must use a vision type, vision types require `optical_only`, and Crystal River types require the Crystal River office
+- Validates `columnId` against the requested routing lane
+- Validates appointment-type lane: medical types require the medical lane; vision types require `optical_only`
 - AMD 409 conflicts return a clear "slot no longer available" message
 
 ### POST /api/appointment/cancel
@@ -429,17 +426,15 @@ Hour 20: Background refresh → 2-step AMD login → Update Redis + memory
 
 ### Insurance Routing
 
-71 insurance plans consolidated to 22 carrier IDs across 4 medical routing tiers, plus a separate `optical_only` scheduling lane for Spring Hill routine vision. 8 major networks (iCare, UHC, Envolve, Humana, FL Blue, Cigna, Aetna, Tricare) cover 56 plans; 14 standalone carriers cover the rest. `LookupInsurance()` includes an alias map for common shorthand (e.g., "Oscar" → "Oscar Health", "Humana" → "Humana PPO"). See `INSURANCE_CROSSWALK.md`.
+Exult uses a simplified binary routing model. Patients with accepted insurance can see any provider at the office; patients with rejected insurance are flagged as `not_accepted` (self-pay only). There is no pediatric override.
 
-| Routing | Providers |
-|---------|-----------|
-| `not_accepted` | None |
-| `bach_only` | Dr. Bach |
-| `bach_licht` | Dr. Bach + Dr. Licht |
-| `all_three` | All 3 providers |
-| `optical_only` | Spring Hill routine vision column |
+The middleware loads ~90 carriers from the AMD master file (probed via `lookupcarrier` against the ABS-AVMD tenant). Common name aliases are mapped to the canonical carrier (e.g., `UHC` → `united healthcare`, `BCBS` → `bcbs of texas`). See `INSURANCE_CROSSWALK.md` for the full list.
 
-**Pediatric override:** Medical patients under 18 are automatically routed to `bach_only` (Dr. Bach is the only medical provider who sees pediatrics). Applied server-side in `verify-patient` and medical `add-patient` after insurance routing. Does not override `not_accepted` or the Spring Hill routine-vision lane.
+| Routing | Wire value | Providers |
+|---------|------------|-----------|
+| Not accepted | `not_accepted` | None (self-pay) |
+| Accepted | `accepted` | All providers at the office |
+| Optical only | `optical_only` | Reserved for future routine-vision columns |
 
 ## Development
 
