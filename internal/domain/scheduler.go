@@ -8,12 +8,12 @@ import (
 // SchedulerColumn represents a provider's scheduling column from getschedulersetup.
 // A column is a provider + location combination with specific work hours.
 type SchedulerColumn struct {
-	ID              string // Column ID (e.g., "1716")
-	Name            string // Display name (e.g., "DR. BACH - BP")
-	ProfileID       string // Provider profile ID (e.g., "1135")
-	FacilityID      string // Facility ID (e.g., "fac1032")
-	StartTime       string // Work start time (e.g., "08:00")
-	EndTime         string // Work end time (e.g., "17:00")
+	ID              string // Column ID (e.g., "3325")
+	Name            string // Display name (e.g., "DR. DEEPIKA BHARGAVA (M)")
+	ProfileID       string // Provider profile ID (e.g., "4579")
+	FacilityID      string // Facility ID (e.g., "fac3197")
+	StartTime       string // Work start time (e.g., "09:00")
+	EndTime         string // Work end time (e.g., "18:00")
 	Interval        int    // Slot interval in minutes (e.g., 15)
 	MaxApptsPerSlot int    // Max appointments per slot (0 = unlimited)
 	Workweek        int    // Bitmask for working days (1=Sun, 2=Mon, 4=Tue, etc.)
@@ -21,16 +21,16 @@ type SchedulerColumn struct {
 
 // SchedulerProfile represents a provider profile from getschedulersetup.
 type SchedulerProfile struct {
-	ID   string // Profile ID (e.g., "1135")
-	Code string // Provider code (e.g., "ABCH")
-	Name string // Provider name (e.g., "BACH, AUSTIN")
+	ID   string // Profile ID (e.g., "4579")
+	Code string // Provider code
+	Name string // Provider name (e.g., "BHARGAVA, DEEPIKA")
 }
 
 // SchedulerFacility represents a facility/location from getschedulersetup.
 type SchedulerFacility struct {
-	ID   string // Facility ID (e.g., "fac1032")
-	Code string // Facility code (e.g., "ABSPR")
-	Name string // Facility name (e.g., "ABITA EYE GROUP SPRING HILL")
+	ID   string // Facility ID (e.g., "fac3197")
+	Code string // Facility code
+	Name string // Facility name (e.g., "EXULT HEALTHCARE MCKINNEY")
 }
 
 // SchedulerSetup holds the complete scheduler configuration.

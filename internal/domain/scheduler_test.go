@@ -172,15 +172,15 @@ func TestIsBlockedByHold_EmptyHolds(t *testing.T) {
 }
 
 func TestIsAllowedColumn(t *testing.T) {
-	office := DefaultOffice()
+	office := DefaultOffice() // McKinney
 
 	tests := []struct {
 		columnID string
 		want     bool
 	}{
-		{"1513", true},
-		{"1551", true},
-		{"1550", true},
+		{"3325", true}, // Dr. Bhargava
+		{"3351", true}, // Skye Toles
+		{"3352", true}, // Jerritt Todd
 		{"9999", false},
 		{"", false},
 	}

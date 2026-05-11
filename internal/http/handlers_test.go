@@ -34,19 +34,19 @@ func TestHandleHealth(t *testing.T) {
 
 func TestBuildBookAppointmentReceipt(t *testing.T) {
 	office := &domain.OfficeConfig{
-		DisplayName: "Spring Hill",
+		DisplayName: "McKinney",
 		Columns: map[string]domain.OfficeColumn{
-			"1513": {
-				ProfileID:   "620",
-				DisplayName: "Dr. Austin Bach",
+			"3325": {
+				ProfileID:   "4579",
+				DisplayName: "Dr. Deepika Bhargava",
 			},
 		},
 	}
 	req := BookAppointmentRequest{
 		PatientID:         "12345",
 		PatientName:       "SMITH,JANE",
-		ColumnID:          1513,
-		ProfileID:         620,
+		ColumnID:          3325,
+		ProfileID:         4579,
 		StartDatetime:     "2026-05-12T11:00",
 		Duration:          30,
 		AppointmentTypeID: 1007,
@@ -66,11 +66,11 @@ func TestBuildBookAppointmentReceipt(t *testing.T) {
 	if receipt.PatientName != "Jane Smith" {
 		t.Errorf("expected patient name Jane Smith, got %q", receipt.PatientName)
 	}
-	if receipt.ProviderName != "Dr. Austin Bach" {
-		t.Errorf("expected provider name Dr. Austin Bach, got %q", receipt.ProviderName)
+	if receipt.ProviderName != "Dr. Deepika Bhargava" {
+		t.Errorf("expected provider name Dr. Deepika Bhargava, got %q", receipt.ProviderName)
 	}
-	if receipt.LocationName != "Spring Hill" {
-		t.Errorf("expected location Spring Hill, got %q", receipt.LocationName)
+	if receipt.LocationName != "McKinney" {
+		t.Errorf("expected location McKinney, got %q", receipt.LocationName)
 	}
 	if receipt.StartDatetime != "2026-05-12T11:00" {
 		t.Errorf("expected start datetime to be echoed, got %q", receipt.StartDatetime)
@@ -86,32 +86,30 @@ func TestBuildBookAppointmentReceipt(t *testing.T) {
 	}
 }
 
-func TestFilterColumnsForRouting_RoutineVisionLane(t *testing.T) {
-	office := domain.DefaultOffice()
+func TestFilterColumnsForRouting_AcceptedLane(t *testing.T) {
+	office := domain.DefaultOffice() // McKinney
 	columns := []domain.SchedulerColumn{
-		{ID: "1513"},
-		{ID: "1598"},
-		{ID: "1551"},
-		{ID: "1550"},
-		{ID: "1600"},
+		{ID: "3325"}, // Dr. Bhargava
+		{ID: "3351"}, // Skye Toles
+		{ID: "3352"}, // Jerritt Todd
+		{ID: "3366"}, // Ngomeni Mbilikira
+		{ID: "9999"}, // unknown column, should be filtered out
 	}
 
-	medical := filterColumnsForRouting(columns, office, domain.ParseRoutingRule(""))
-	if len(medical) != 4 {
-		t.Fatalf("default medical routing returned %d columns, want 4", len(medical))
+	accepted := filterColumnsForRouting(columns, office, domain.ParseRoutingRule(""))
+	if len(accepted) != 4 {
+		t.Fatalf("default accepted routing returned %d columns, want 4 (excluding unknown column 9999)", len(accepted))
 	}
-	for _, col := range medical {
-		if col.ID == "1600" {
-			t.Fatal("default medical routing should not include routine vision column 1600")
+	for _, col := range accepted {
+		if col.ID == "9999" {
+			t.Fatal("accepted routing should not include unknown column 9999")
 		}
 	}
 
+	// Exult has no optical column; optical_only should yield zero columns.
 	optical := filterColumnsForRouting(columns, office, domain.ParseRoutingRule("optical_only"))
-	if len(optical) != 1 {
-		t.Fatalf("optical_only routing returned %d columns, want 1", len(optical))
-	}
-	if optical[0].ID != "1600" {
-		t.Fatalf("optical_only routing returned column %s, want 1600", optical[0].ID)
+	if len(optical) != 0 {
+		t.Fatalf("optical_only routing returned %d columns at McKinney, want 0 (no optical column configured)", len(optical))
 	}
 }
 
@@ -124,34 +122,29 @@ func TestHandleBookAppointment_RoutingGuard(t *testing.T) {
 		expectedMsg string
 	}{
 		{
-			name:        "routine vision column requires optical routing",
-			body:        `{"patientId":"123","columnId":1600,"profileId":1983,"startDatetime":"2026-05-12T10:00","duration":45,"appointmentTypeId":1007}`,
-			expectedMsg: `Column 1600 is not valid for routing "all_three" at Spring Hill`,
+			name:        "unknown column rejected",
+			body:        `{"patientId":"123","columnId":1600,"profileId":4579,"startDatetime":"2026-05-12T10:00","duration":45,"appointmentTypeId":1007}`,
+			expectedMsg: "Column 1600 is not a valid provider column for McKinney",
 		},
 		{
-			name:        "medical column rejected for optical routing",
-			body:        `{"patientId":"123","columnId":1513,"profileId":620,"startDatetime":"2026-05-12T10:00","duration":30,"appointmentTypeId":1007,"routing":"optical_only"}`,
-			expectedMsg: `Column 1513 is not valid for routing "optical_only" at Spring Hill`,
+			name:        "mismatched profile for column rejected",
+			body:        `{"patientId":"123","columnId":3325,"profileId":4572,"startDatetime":"2026-05-12T10:00","duration":30,"appointmentTypeId":1007}`,
+			expectedMsg: "Profile 4572 is not valid for column 3325 at McKinney",
 		},
 		{
-			name:        "routine vision column rejects mismatched profile",
-			body:        `{"patientId":"123","columnId":1600,"profileId":620,"startDatetime":"2026-05-12T10:00","duration":45,"appointmentTypeId":1010,"routing":"optical_only"}`,
-			expectedMsg: `Profile 620 is not valid for column 1600 at Spring Hill`,
+			name:        "Sherman column rejected at McKinney",
+			body:        `{"patientId":"123","columnId":3345,"profileId":4581,"startDatetime":"2026-05-12T10:00","duration":30,"appointmentTypeId":1007}`,
+			expectedMsg: "Column 3345 is not a valid provider column for McKinney",
 		},
 		{
-			name:        "routine vision routing requires vision appointment type",
-			body:        `{"patientId":"123","columnId":1600,"profileId":1983,"startDatetime":"2026-05-12T10:00","duration":45,"appointmentTypeId":1007,"routing":"optical_only"}`,
-			expectedMsg: `Appointment type 1007 is not valid for routing "optical_only" at Spring Hill`,
+			name:        "optical_only routing rejects medical column (no optical column at McKinney)",
+			body:        `{"patientId":"123","columnId":3325,"profileId":4579,"startDatetime":"2026-05-12T10:00","duration":30,"appointmentTypeId":1010,"routing":"optical_only"}`,
+			expectedMsg: `Column 3325 is not valid for routing "optical_only" at McKinney`,
 		},
 		{
-			name:        "vision appointment type rejected for medical routing",
-			body:        `{"patientId":"123","columnId":1513,"profileId":620,"startDatetime":"2026-05-12T10:00","duration":30,"appointmentTypeId":1010}`,
-			expectedMsg: `Appointment type 1010 is not valid for routing "all_three" at Spring Hill`,
-		},
-		{
-			name:        "crystal river type rejected at spring hill",
-			body:        `{"patientId":"123","columnId":1513,"profileId":620,"startDatetime":"2026-05-12T10:00","duration":30,"appointmentTypeId":6169}`,
-			expectedMsg: `Appointment type 6169 is not valid for routing "all_three" at Spring Hill`,
+			name:        "vision appointment type rejected under medical routing",
+			body:        `{"patientId":"123","columnId":3325,"profileId":4579,"startDatetime":"2026-05-12T10:00","duration":30,"appointmentTypeId":1010}`,
+			expectedMsg: `Appointment type 1010 is not valid for routing "accepted" at McKinney`,
 		},
 	}
 
@@ -269,21 +262,23 @@ func TestAddPatientMissingFields_EmailOptional(t *testing.T) {
 
 func TestHandleAddPatient_RoutineVisionRequiresOpticalOffice(t *testing.T) {
 	handlers := &Handlers{}
+	// Exult has no routine-vision lane configured at either office; both
+	// McKinney and Sherman should reject coverageType=routine_vision.
 	req := httptest.NewRequest("POST", "/api/add-patient", bytes.NewBufferString(`{
 		"firstName":"Jane",
 		"lastName":"Doe",
 		"dob":"01/01/1980",
 		"phone":"5551234567",
 		"street":"123 Main St",
-		"city":"Crystal River",
-		"state":"FL",
-		"zip":"34429",
+		"city":"McKinney",
+		"state":"TX",
+		"zip":"75069",
 		"sex":"female",
 		"insurance":"VSP",
 		"coverageType":"routine_vision",
 		"subscriberName":"Jane Doe",
 		"subscriberNum":"ABC123",
-		"office":"+13523202007"
+		"office":"sherman"
 	}`))
 	req.Header.Set("Content-Type", "application/json")
 	w := httptest.NewRecorder()
@@ -295,7 +290,7 @@ func TestHandleAddPatient_RoutineVisionRequiresOpticalOffice(t *testing.T) {
 	if body.Status != "error" {
 		t.Fatalf("expected status error, got %q", body.Status)
 	}
-	expected := "Routine vision coverage is not supported at Crystal River. Route the patient to Spring Hill routine vision scheduling."
+	expected := "Routine vision coverage is not supported at Sherman."
 	if body.Message != expected {
 		t.Fatalf("expected message %q, got %q", expected, body.Message)
 	}
@@ -872,9 +867,9 @@ func TestFriendlyProviderName(t *testing.T) {
 		input    string
 		expected string
 	}{
-		{"BACH, AUSTIN", "Dr. Austin Bach"},
-		{"NOEL, DON HERSHELSON", "Dr. D. Noel"},
-		{"LICHT, JONATHAN", "Dr. J. Licht"},
+		{"BHARGAVA, DEEPIKA", "Dr. Deepika Bhargava"},
+		{"TOLES, SKYE", "Skye Toles"},
+		{"TODD, JERRITT", "Jerritt Todd"},
 		{"UNKNOWN PROVIDER", "UNKNOWN PROVIDER"},
 		{"", ""},
 	}
@@ -925,9 +920,9 @@ func TestAppointmentTypeNames(t *testing.T) {
 		{3364, "Established Adult Vision", true},
 		{4244, "New Pediatric Vision", true},
 		{4245, "Established Pediatric Vision", true},
-		{6167, "Crystal River New Patient", true},
-		{6168, "Crystal River Post Op", true},
-		{6169, "Crystal River Established Patient", true},
+		// Crystal River appointment types (6167-6169) were removed when
+		// migrating from the Abita fork — Exult has no equivalent today.
+		{6167, "", false},
 		{9999, "", false},
 	}
 
@@ -1092,19 +1087,14 @@ func TestHandleUpdateInsurance_ValidationErrors(t *testing.T) {
 			expectedMsg: `Insurance not recognized: "FakeInsurance". Please use an insurance name from the accepted list.`,
 		},
 		{
-			name:        "spring hill rejected medical plan",
-			body:        `{"patientId":"pat123","insurance":"Cigna Local Plus","subscriberNum":"ABC123"}`,
-			expectedMsg: "Cigna Local Plus is not accepted at Spring Hill.",
-		},
-		{
-			name:        "crystal river rejected medical plan",
-			body:        `{"patientId":"pat123","insurance":"Ambetter","subscriberNum":"ABC123","office":"+13523202007"}`,
-			expectedMsg: "Ambetter is not accepted at Crystal River.",
-		},
-		{
 			name:        "routine vision requires optical office",
-			body:        `{"patientId":"pat123","insurance":"VSP","coverageType":"routine_vision","subscriberNum":"ABC123","office":"+13523202007"}`,
-			expectedMsg: "Routine vision coverage is not supported at Crystal River. Route the patient to Spring Hill routine vision scheduling.",
+			body:        `{"patientId":"pat123","insurance":"VSP","coverageType":"routine_vision","subscriberNum":"ABC123","office":"sherman"}`,
+			expectedMsg: "Routine vision coverage is not supported at Sherman.",
+		},
+		{
+			name:        "unknown office rejected",
+			body:        `{"patientId":"pat123","insurance":"Aetna","subscriberNum":"ABC123","office":"crystal_river"}`,
+			expectedMsg: `unknown office: "crystal_river". Valid options: McKinney, Sherman`,
 		},
 	}
 

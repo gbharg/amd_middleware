@@ -20,7 +20,7 @@ func verifyCmd() *cobra.Command {
 		Example: `  amd verify --last Doe --dob 1990-01-15
   amd verify --last Doe --first John --dob 01/15/1990
   amd verify --phone 7863344429 --dob 10/31/1996
-  amd verify --last Doe --dob 1990-01-15 --office spring_hill`,
+  amd verify --last Doe --dob 1990-01-15 --office mckinney`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if lastName == "" && phone == "" {
 				return fmt.Errorf("--last or --phone is required")
@@ -120,7 +120,7 @@ func verifyCmd() *cobra.Command {
 	cmd.Flags().StringVar(&firstName, "first", "", "Patient first name (for disambiguation)")
 	cmd.Flags().StringVar(&dob, "dob", "", "Date of birth (e.g., 01/15/1990 or 1990-01-15)")
 	cmd.Flags().StringVar(&phone, "phone", "", "Phone number (alternative to --last)")
-	cmd.Flags().StringVar(&office, "office", "", "Office name (e.g., spring_hill)")
+	cmd.Flags().StringVar(&office, "office", "", "Office name (e.g., mckinney)")
 
 	return cmd
 }
@@ -153,13 +153,6 @@ func printVerifiedPatient(ctx context.Context, p domain.Patient, officeConfig *d
 			resp["routing"] = string(routing)
 			resp["allowedProviders"] = officeConfig.ProvidersForRouting(routing)
 			resp["routingAmbiguous"] = ambiguous
-
-			// Pediatric override
-			if domain.IsMinor(p.DOB) && routing != domain.RoutingNotAccepted {
-				resp["routing"] = string(officeConfig.PediatricRouting)
-				resp["allowedProviders"] = officeConfig.ProvidersForRouting(officeConfig.PediatricRouting)
-				resp["routingAmbiguous"] = false
-			}
 		}
 
 		if demoResult.InsPlanID != "" {

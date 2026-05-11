@@ -1,6 +1,9 @@
 package domain
 
-import "testing"
+import (
+	"testing"
+	"time"
+)
 
 func TestLookupOffice(t *testing.T) {
 	tests := []struct {
@@ -9,8 +12,14 @@ func TestLookupOffice(t *testing.T) {
 		wantID string
 		wantOK bool
 	}{
-		{"spring hill", "+17275919997", "spring_hill", true},
-		{"crystal river", "+13523202007", "crystal_river", true},
+		{"mckinney by phone", "+19723694220", "mckinney", true},
+		{"sherman by phone", "+19723694221", "sherman", true},
+		{"mckinney by id", "mckinney", "mckinney", true},
+		{"sherman by id", "sherman", "sherman", true},
+		{"mckinney by display name", "McKinney", "mckinney", true},
+		{"sherman by display name", "Sherman", "sherman", true},
+		{"mckinney by facility id", "3197", "mckinney", true},
+		{"sherman by facility id", "3198", "sherman", true},
 		{"unknown phone", "+15551234567", "", false},
 		{"empty string", "", "", false},
 	}
@@ -34,26 +43,32 @@ func TestDefaultOffice(t *testing.T) {
 	if office == nil {
 		t.Fatal("DefaultOffice() returned nil")
 	}
-	if office.ID != "spring_hill" {
-		t.Errorf("DefaultOffice().ID = %q, want %q", office.ID, "spring_hill")
+	if office.ID != "mckinney" {
+		t.Errorf("DefaultOffice().ID = %q, want %q", office.ID, "mckinney")
 	}
-	if office.FacilityID != "1568" {
-		t.Errorf("DefaultOffice().FacilityID = %q, want %q", office.FacilityID, "1568")
+	if office.FacilityID != "3197" {
+		t.Errorf("DefaultOffice().FacilityID = %q, want %q", office.FacilityID, "3197")
+	}
+	if office.DefaultProfileID != "4579" {
+		t.Errorf("DefaultOffice().DefaultProfileID = %q, want %q", office.DefaultProfileID, "4579")
 	}
 }
 
 func TestOfficeConfig_IsAllowedColumn(t *testing.T) {
-	office := DefaultOffice()
+	office := DefaultOffice() // McKinney
 
 	tests := []struct {
 		columnID string
 		want     bool
 	}{
-		{"1513", true},
-		{"1598", true},
-		{"1551", true},
-		{"1550", true},
-		{"1600", true},
+		{"3325", true}, // Dr. Bhargava (M)
+		{"3351", true}, // Skye Toles
+		{"3352", true}, // Jerritt Todd
+		{"3366", true}, // Ngomeni Mbilikira (M)
+		{"3396", true}, // Bria Hawkins
+		{"3694", true}, // Vanajakshi Dattatreya
+		{"8059", true}, // Serah Mayodi (M)
+		{"3345", false}, // Sherman column
 		{"9999", false},
 		{"", false},
 	}
@@ -72,18 +87,18 @@ func TestOfficeConfig_AllowedColumnIDs(t *testing.T) {
 	office := DefaultOffice()
 	ids := office.AllowedColumnIDs()
 
-	if len(ids) != 5 {
-		t.Fatalf("AllowedColumnIDs() len = %d, want 5", len(ids))
+	want := []string{"3325", "3351", "3352", "3366", "3396", "3694", "8059"}
+	if len(ids) != len(want) {
+		t.Fatalf("AllowedColumnIDs() len = %d, want %d", len(ids), len(want))
 	}
 
-	// Check all expected IDs are present
 	idSet := make(map[string]bool)
 	for _, id := range ids {
 		idSet[id] = true
 	}
-	for _, want := range []string{"1513", "1598", "1551", "1550", "1600"} {
-		if !idSet[want] {
-			t.Errorf("AllowedColumnIDs() missing %q", want)
+	for _, w := range want {
+		if !idSet[w] {
+			t.Errorf("AllowedColumnIDs() missing %q", w)
 		}
 	}
 }
@@ -95,22 +110,20 @@ func TestOfficeConfig_ProviderDisplayName(t *testing.T) {
 		profileID string
 		want      string
 	}{
-		{"620", "Dr. Austin Bach"},
-		{"2064", "Dr. J. Licht"},
-		{"2076", "Dr. D. Noel"},
-		{"1983", "Routine Vision - Dr. Melissa Otero"},
+		{"4579", "Dr. Deepika Bhargava"},
+		{"4572", "Skye Toles"},
+		{"4573", "Jerritt Todd"},
+		{"4581", "Ngomeni Mbilikira"},
+		{"4635", "Bria Hawkins"},
+		{"4915", "Vanajakshi Dattatreya"},
+		{"30752", "Serah Mayodi"},
 		{"9999", ""},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.profileID, func(t *testing.T) {
 			got := office.ProviderDisplayName(tt.profileID)
-			if tt.profileID == "620" {
-				// Profile 620 maps to both Bach and Bach Overflow columns; accept either.
-				if got != "Dr. Austin Bach" && got != "Dr. Austin Bach (Overflow)" {
-					t.Errorf("ProviderDisplayName(%q) = %q, want Dr. Austin Bach or Dr. Austin Bach (Overflow)", tt.profileID, got)
-				}
-			} else if got != tt.want {
+			if got != tt.want {
 				t.Errorf("ProviderDisplayName(%q) = %q, want %q", tt.profileID, got, tt.want)
 			}
 		})
@@ -122,28 +135,24 @@ func TestOfficeConfig_FriendlyProviderName(t *testing.T) {
 
 	tests := []struct {
 		input string
-		want  []string
+		want  string
 	}{
-		{"BACH, AUSTIN", []string{"Dr. Austin Bach", "Dr. Austin Bach (Overflow)"}},
-		{"LICHT, JONATHAN", []string{"Dr. J. Licht"}},
-		{"NOEL, DON HERSHELSON", []string{"Dr. D. Noel"}},
-		{"OTERO, MELISSA", []string{"Routine Vision - Dr. Melissa Otero"}},
-		{"UNKNOWN", []string{"UNKNOWN"}},
-		{"", []string{""}},
+		{"BHARGAVA, DEEPIKA", "Dr. Deepika Bhargava"},
+		{"TOLES, SKYE", "Skye Toles"},
+		{"TODD, JERRITT", "Jerritt Todd"},
+		{"MBILIKIRA, NGOMENI", "Ngomeni Mbilikira"},
+		{"HAWKINS, BRIA", "Bria Hawkins"},
+		{"DATTATREYA, VANAJAKSHI", "Vanajakshi Dattatreya"},
+		{"MAYODI, SERAH", "Serah Mayodi"},
+		{"UNKNOWN", "UNKNOWN"},
+		{"", ""},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.input, func(t *testing.T) {
 			got := office.FriendlyProviderName(tt.input)
-			valid := false
-			for _, w := range tt.want {
-				if got == w {
-					valid = true
-					break
-				}
-			}
-			if !valid {
-				t.Errorf("FriendlyProviderName(%q) = %q, want one of %v", tt.input, got, tt.want)
+			if got != tt.want {
+				t.Errorf("FriendlyProviderName(%q) = %q, want %q", tt.input, got, tt.want)
 			}
 		})
 	}
@@ -164,8 +173,8 @@ func TestOfficeConfig_AppointmentColor(t *testing.T) {
 }
 
 func TestOfficeConfig_AllowsAppointmentType(t *testing.T) {
-	springHill := prodOffices["+17275919997"]
-	crystalRiver := prodOffices["+13523202007"]
+	mckinney := prodOffices[mckinneyPhoneKey]
+	sherman := prodOffices[shermanPhoneKey]
 
 	tests := []struct {
 		name    string
@@ -174,17 +183,13 @@ func TestOfficeConfig_AllowsAppointmentType(t *testing.T) {
 		routing RoutingRule
 		want    bool
 	}{
-		{"spring hill medical accepts medical type", springHill, 1006, RoutingAll, true},
-		{"spring hill optical accepts vision type", springHill, 1010, RoutingOpticalOnly, true},
-		{"spring hill optical rejects medical type", springHill, 1006, RoutingOpticalOnly, false},
-		{"spring hill medical rejects vision type", springHill, 1010, RoutingAll, false},
-		{"spring hill rejects crystal river new patient type", springHill, 6167, RoutingAll, false},
-		{"crystal river accepts cr new patient type", crystalRiver, 6167, RoutingAll, true},
-		{"crystal river accepts cr post op type", crystalRiver, 6168, RoutingAll, true},
-		{"crystal river accepts cr established type", crystalRiver, 6169, RoutingAll, true},
-		{"crystal river rejects spring hill medical type", crystalRiver, 1006, RoutingAll, false},
-		{"crystal river rejects optical routing", crystalRiver, 1010, RoutingOpticalOnly, false},
-		{"unknown type rejected", springHill, 9999, RoutingAll, false},
+		{"mckinney accepts medical type under accepted lane", mckinney, 1006, RoutingAccepted, true},
+		{"mckinney rejects vision type under accepted lane", mckinney, 1010, RoutingAccepted, false},
+		{"mckinney rejects vision type under optical lane (no optical column)", mckinney, 1010, RoutingOpticalOnly, false},
+		{"mckinney rejects medical type under optical lane", mckinney, 1006, RoutingOpticalOnly, false},
+		{"sherman accepts medical type under accepted lane", sherman, 1006, RoutingAccepted, true},
+		{"sherman rejects vision type under accepted lane", sherman, 1010, RoutingAccepted, false},
+		{"unknown type rejected", mckinney, 9999, RoutingAccepted, false},
 	}
 
 	for _, tt := range tests {
@@ -203,55 +208,107 @@ func TestInitRegistry(t *testing.T) {
 
 	// Dev environment
 	InitRegistry("dev")
-	office, ok := LookupOffice("+14843989071")
+	office, ok := LookupOffice(mckinneyPhoneKey)
 	if !ok {
-		t.Fatal("dev registry should have +14843989071")
+		t.Fatal("dev registry should have mckinney phone key")
 	}
-	if office.FacilityID != "1032" {
-		t.Errorf("dev FacilityID = %q, want %q", office.FacilityID, "1032")
+	if office.FacilityID != "3197" {
+		t.Errorf("dev FacilityID = %q, want %q", office.FacilityID, "3197")
 	}
-	if !office.IsAllowedColumn("1716") {
-		t.Error("dev registry should have column 1716 (Bach)")
-	}
-	if office.IsAllowedColumn("1513") {
-		t.Error("dev registry should NOT have prod column 1513")
-	}
-
-	// Prod phone should not exist in dev registry
-	_, ok = LookupOffice("+17275919997")
-	if ok {
-		t.Error("dev registry should NOT have prod phone +17275919997")
-	}
-
-	// DefaultOffice works in dev
-	devDefault := DefaultOffice()
-	if devDefault == nil {
-		t.Fatal("DefaultOffice() returned nil in dev mode")
-	}
-	if devDefault.FacilityID != "1032" {
-		t.Errorf("dev DefaultOffice().FacilityID = %q, want %q", devDefault.FacilityID, "1032")
+	if !office.IsAllowedColumn("3325") {
+		t.Error("dev registry should have column 3325 (Dr. Bhargava)")
 	}
 
 	// Prod environment
 	InitRegistry("prod")
 	office = DefaultOffice()
-	if office.FacilityID != "1568" {
-		t.Errorf("prod FacilityID = %q, want %q", office.FacilityID, "1568")
+	if office.FacilityID != "3197" {
+		t.Errorf("prod FacilityID = %q, want %q", office.FacilityID, "3197")
 	}
-	if !office.IsAllowedColumn("1513") {
-		t.Error("prod registry should have column 1513 (Bach)")
+	if !office.IsAllowedColumn("3325") {
+		t.Error("prod registry should have McKinney column 3325 (Dr. Bhargava)")
 	}
-	if !office.IsAllowedColumn("1600") {
-		t.Error("prod registry should have column 1600 (Routine Vision)")
+	if office.IsAllowedColumn("3345") {
+		t.Error("prod McKinney registry should NOT have Sherman column 3345")
 	}
-	if office.IsAllowedColumn("1716") {
-		t.Error("prod registry should NOT have dev column 1716")
+
+	// Sherman office accessible by ID
+	sherman, ok := LookupOffice("sherman")
+	if !ok {
+		t.Fatal("prod registry should have sherman office")
+	}
+	if sherman.FacilityID != "3198" {
+		t.Errorf("sherman FacilityID = %q, want %q", sherman.FacilityID, "3198")
+	}
+	if !sherman.IsAllowedColumn("3345") {
+		t.Error("sherman office should have column 3345 (Mbilikira S)")
 	}
 
 	// Default (empty string) = prod
 	InitRegistry("")
 	office = DefaultOffice()
-	if office.FacilityID != "1568" {
-		t.Errorf("default FacilityID = %q, want %q", office.FacilityID, "1568")
+	if office.FacilityID != "3197" {
+		t.Errorf("default FacilityID = %q, want %q", office.FacilityID, "3197")
+	}
+}
+
+func TestOfficeColumn_WorksOnWeekday(t *testing.T) {
+	// Workweek bitmap: char 0=Mon, 1=Tue, 2=Wed, 3=Thu, 4=Fri, 5=Sat, 6=Sun
+	tests := []struct {
+		name     string
+		workweek string
+		weekday  time.Weekday
+		want     bool
+	}{
+		{"Mon-Fri: Monday", "1111100", time.Monday, true},
+		{"Mon-Fri: Friday", "1111100", time.Friday, true},
+		{"Mon-Fri: Saturday", "1111100", time.Saturday, false},
+		{"Mon-Fri: Sunday", "1111100", time.Sunday, false},
+		{"Wed-Thu: Wednesday", "0011000", time.Wednesday, true},
+		{"Wed-Thu: Thursday", "0011000", time.Thursday, true},
+		{"Wed-Thu: Monday", "0011000", time.Monday, false},
+		{"Wed-Thu: Friday", "0011000", time.Friday, false},
+		{"Fri only: Friday", "0000100", time.Friday, true},
+		{"Fri only: Monday", "0000100", time.Monday, false},
+		{"empty bitmap", "", time.Monday, false},
+		{"malformed bitmap", "111", time.Monday, false},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			col := OfficeColumn{Workweek: tt.workweek}
+			got := col.WorksOnWeekday(tt.weekday)
+			if got != tt.want {
+				t.Errorf("WorksOnWeekday(%v) on %q = %v, want %v", tt.weekday, tt.workweek, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestMcKinneyWorkweeks(t *testing.T) {
+	office := DefaultOffice()
+	tests := []struct {
+		columnID string
+		workweek string
+	}{
+		{"3325", "1011100"}, // Dr. Bhargava
+		{"3351", "1111100"}, // Skye Toles
+		{"3352", "1111110"}, // Jerritt Todd
+		{"3366", "0011000"}, // Ngomeni Mbilikira (M)
+		{"3396", "1101100"}, // Bria Hawkins
+		{"3694", "0000100"}, // Vanajakshi Dattatreya
+		{"8059", "1010000"}, // Serah Mayodi (M)
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.columnID, func(t *testing.T) {
+			col, ok := office.Columns[tt.columnID]
+			if !ok {
+				t.Fatalf("column %s missing from McKinney config", tt.columnID)
+			}
+			if col.Workweek != tt.workweek {
+				t.Errorf("column %s workweek = %q, want %q", tt.columnID, col.Workweek, tt.workweek)
+			}
+		})
 	}
 }

@@ -129,9 +129,6 @@ func addPatientCmd() *cobra.Command {
 			}
 
 			routing := insEntry.Routing
-			if domain.IsMinor(normalizedDOB) && routing != domain.RoutingNotAccepted {
-				routing = officeConfig.PediatricRouting
-			}
 
 			printJSON(map[string]interface{}{
 				"status":           "created",
@@ -161,7 +158,7 @@ func addPatientCmd() *cobra.Command {
 	cmd.Flags().StringVar(&insurance, "insurance", "", "Insurance plan name (required)")
 	cmd.Flags().StringVar(&subscriberName, "subscriber-name", "", "Subscriber name (required)")
 	cmd.Flags().StringVar(&subscriberNum, "subscriber-num", "", "Subscriber/member number (required)")
-	cmd.Flags().StringVar(&office, "office", "", "Office name (e.g., spring_hill)")
+	cmd.Flags().StringVar(&office, "office", "", "Office name (e.g., mckinney)")
 
 	return cmd
 }

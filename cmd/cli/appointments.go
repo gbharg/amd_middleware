@@ -23,7 +23,7 @@ func appointmentsCmd() *cobra.Command {
 		Use:   "appointments",
 		Short: "Get upcoming appointments for a patient",
 		Example: `  amd appointments --patient-id 12345
-  amd appointments --patient-id 12345 --office spring_hill`,
+  amd appointments --patient-id 12345 --office mckinney`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if patientID == "" {
 				return fmt.Errorf("--patient-id is required")
@@ -149,7 +149,7 @@ func appointmentsCmd() *cobra.Command {
 	}
 
 	cmd.Flags().StringVar(&patientID, "patient-id", "", "Patient ID (required)")
-	cmd.Flags().StringVar(&office, "office", "", "Office name (e.g., spring_hill)")
+	cmd.Flags().StringVar(&office, "office", "", "Office name (e.g., mckinney)")
 
 	return cmd
 }

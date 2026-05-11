@@ -2,14 +2,16 @@ package domain
 
 import "strings"
 
-// RoutingRule determines which providers a patient can see based on their insurance.
+// RoutingRule determines whether a patient's insurance is accepted at the
+// office. Exult uses a simplified binary model: a patient with accepted
+// medical insurance can see any provider at their chosen office. Routine
+// vision is a separate lane (RoutingOpticalOnly) reserved for offices that
+// run a dedicated optical column.
 type RoutingRule string
 
 const (
 	RoutingNotAccepted RoutingRule = "not_accepted"
-	RoutingBachOnly    RoutingRule = "bach_only"
-	RoutingBachLicht   RoutingRule = "bach_licht"
-	RoutingAll         RoutingRule = "all_three"
+	RoutingAccepted    RoutingRule = "accepted"
 	RoutingOpticalOnly RoutingRule = "optical_only"
 )
 
@@ -22,306 +24,382 @@ type InsuranceEntry struct {
 
 // InsuranceNameMap maps LLM-provided insurance names to carrier ID + routing.
 // Keys are normalized (lowercase, no punctuation) via NormalizeForLookup.
-// Grouped by carrier ID so you can see which plans share a network.
+//
+// Carrier IDs and names below are sourced live from AMD's lookupcarrier
+// master file (api=lookupcarrier, ABS-AVMD tenant). See /tmp/exult-amd-probe/
+// carriers.json for the full master list. Every entry uses RoutingAccepted —
+// the routing tier model from the Abita fork has been collapsed into a
+// binary accepted/not-accepted decision per Exult's operations.
+//
+// TODO: Confirm with Gautam which of the carriers in the AMD master file are
+// in-network vs. just listed as a payer. Today every loaded carrier is
+// treated as accepted. Update routing to RoutingNotAccepted for any carriers
+// that should be rejected.
 var InsuranceNameMap = map[string]InsuranceEntry{
+	// Aetna
+	"aetna": {CarrierID: "car302190", Routing: RoutingAccepted},
 
-	// ── iCare Network — car40907 (11 plans) ─────────────────────────────
-	"aetna better health":            {CarrierID: "car40907", Routing: RoutingAll},
-	"aetna better health of florida": {CarrierID: "car40907", Routing: RoutingAll},
-	"aetna healthy kids":             {CarrierID: "car40907", Routing: RoutingAll},
-	"aetna hmo":                      {CarrierID: "car40907", Routing: RoutingAll, PreauthRequired: true},
-	"aetna medicare hmo":             {CarrierID: "car40907", Routing: RoutingAll},
-	"community care plan":            {CarrierID: "car40907", Routing: RoutingAll},
-	"florida community care":         {CarrierID: "car40907", Routing: RoutingAll},
-	"florida complete care":          {CarrierID: "car40907", Routing: RoutingAll},
-	"miami childrens health plan":    {CarrierID: "car40907", Routing: RoutingNotAccepted},
-	"simply medicaid":                {CarrierID: "car40907", Routing: RoutingAll},
-	"vivida":                         {CarrierID: "car40907", Routing: RoutingAll},
-	"eye care health solutions":      {CarrierID: "car40907", Routing: RoutingAll},
-	"icare":                          {CarrierID: "car40907", Routing: RoutingAll},
-	"doctors health medicare":        {CarrierID: "car40907", Routing: RoutingNotAccepted},
+	// AARP / Medicare supplements
+	"aarp supplemental":              {CarrierID: "car302189", Routing: RoutingAccepted},
+	"aarp supplemental health plans": {CarrierID: "car302189", Routing: RoutingAccepted},
 
-	// ── United Healthcare — car40923 (12 plans) ─────────────────────────
-	"united healthcare":                     {CarrierID: "car40923", Routing: RoutingAll},
-	"united healthcare aarp medicare":       {CarrierID: "car40923", Routing: RoutingAll},
-	"united healthcare all savers":          {CarrierID: "car40923", Routing: RoutingAll},
-	"united healthcare golden rule":         {CarrierID: "car40923", Routing: RoutingAll},
-	"united healthcare nhp":                 {CarrierID: "car40923", Routing: RoutingAll},
-	"united healthcare shared services":     {CarrierID: "car40923", Routing: RoutingAll},
-	"united healthcare student resources":   {CarrierID: "car40923", Routing: RoutingAll},
-	"united healthcare hmo":                 {CarrierID: "car40923", Routing: RoutingAll, PreauthRequired: true},
-	"united healthcare surest":              {CarrierID: "car40923", Routing: RoutingAll},
-	"umr":                                   {CarrierID: "car40923", Routing: RoutingAll},
-	"united healthcare choice":              {CarrierID: "car40923", Routing: RoutingAll},
-	"united healthcare dual complete":       {CarrierID: "car40923", Routing: RoutingAll},
-	"united healthcare individual exchange": {CarrierID: "car40923", Routing: RoutingBachLicht},
-	"preferred care partners":               {CarrierID: "car40923", Routing: RoutingNotAccepted},
+	// Allied Benefit Systems
+	"allied benefit systems": {CarrierID: "car302191", Routing: RoutingAccepted},
 
-	// ── Envolve Network — car281245 (8 plans) ───────────────────────────
-	"ambetter":                   {CarrierID: "car281245", Routing: RoutingAll},
-	"ambetter premier":           {CarrierID: "car281245", Routing: RoutingAll},
-	"ambetter select":            {CarrierID: "car281245", Routing: RoutingAll},
-	"ambetter value":             {CarrierID: "car281245", Routing: RoutingAll},
-	"childrens medical services": {CarrierID: "car281245", Routing: RoutingAll},
-	"envolve vision":             {CarrierID: "car281245", Routing: RoutingAll},
-	"staywell medicare":          {CarrierID: "car281245", Routing: RoutingAll},
-	"sunshine medicaid":          {CarrierID: "car281245", Routing: RoutingAll},
-	"wellcare":                   {CarrierID: "car281245", Routing: RoutingAll},
+	// Allstate
+	"allstate health solutions": {CarrierID: "car302538", Routing: RoutingAccepted},
 
-	// ── Humana Consolidated — car308175 (8 plans) ───────────────────────
-	"humana gold plus":         {CarrierID: "car308175", Routing: RoutingNotAccepted},
-	"humana medicaid":          {CarrierID: "car308175", Routing: RoutingNotAccepted},
-	"humana medicare":          {CarrierID: "car308175", Routing: RoutingBachOnly},
-	"humana ppo":               {CarrierID: "car308175", Routing: RoutingBachOnly},
-	"humana healthy horizons":  {CarrierID: "car308175", Routing: RoutingBachOnly},
-	"humana premier hmo":       {CarrierID: "car308175", Routing: RoutingNotAccepted},
-	"humana hmo":               {CarrierID: "car308175", Routing: RoutingNotAccepted},
-	"molina medicare":          {CarrierID: "car308175", Routing: RoutingBachOnly},
-	"cigna medicare advantage": {CarrierID: "car308175", Routing: RoutingBachLicht},
-	"molina marketplace":       {CarrierID: "car308175", Routing: RoutingNotAccepted},
+	// Ambetter (Texas)
+	"ambetter": {CarrierID: "car302192", Routing: RoutingAccepted},
 
-	// ── Florida Blue — car40897 (7 plans) ───────────────────────────────
-	"florida blue":                      {CarrierID: "car40897", Routing: RoutingAll},
-	"florida blue medicare ppo":         {CarrierID: "car40897", Routing: RoutingAll},
-	"florida blue ppo federal employee": {CarrierID: "car40897", Routing: RoutingAll},
-	"florida blue medicare hmo":         {CarrierID: "car40897", Routing: RoutingAll, PreauthRequired: true},
-	"florida blue ppo out of state":     {CarrierID: "car40897", Routing: RoutingAll},
-	"florida blue steward tier 1":       {CarrierID: "car40897", Routing: RoutingNotAccepted},
-	"florida blueselect":                {CarrierID: "car40897", Routing: RoutingNotAccepted},
+	// Amerigroup
+	"amerigroup": {CarrierID: "car302211", Routing: RoutingAccepted},
 
-	// ── Cigna — car301345 (5 plans) ─────────────────────────────────────
-	"cigna":                           {CarrierID: "car301345", Routing: RoutingNotAccepted},
-	"cigna hmo":                       {CarrierID: "car301345", Routing: RoutingAll, PreauthRequired: true},
-	"cigna miami dade public schools": {CarrierID: "car301345", Routing: RoutingNotAccepted},
-	"cigna open access":               {CarrierID: "car301345", Routing: RoutingAll},
-	"cigna ppo":                       {CarrierID: "car301345", Routing: RoutingAll},
-	"cigna local plus":                {CarrierID: "car301345", Routing: RoutingNotAccepted},
+	// APWU
+	"apwu health plan": {CarrierID: "car302599", Routing: RoutingAccepted},
 
-	// ── Aetna — car40887 ────────────────────────────────────────────────
-	"aetna":                         {CarrierID: "car40887", Routing: RoutingAll},
-	"aetna commercial":              {CarrierID: "car40887", Routing: RoutingAll},
-	"aetna commercial ppo":          {CarrierID: "car40887", Routing: RoutingAll},
-	"aetna managed choice":          {CarrierID: "car40887", Routing: RoutingAll},
-	"aetna medicare":                {CarrierID: "car40887", Routing: RoutingAll},
-	"aetna medicare ppo":            {CarrierID: "car40887", Routing: RoutingAll},
-	"aetna medicare signature ppo":  {CarrierID: "car40887", Routing: RoutingAll},
-	"aetna ppo":                     {CarrierID: "car40887", Routing: RoutingAll},
-	"aetna qhp individual exchange": {CarrierID: "car40887", Routing: RoutingAll},
-	"aetna epo":                     {CarrierID: "car40887", Routing: RoutingNotAccepted},
-	"aetna epo north broward":       {CarrierID: "car40887", Routing: RoutingNotAccepted},
-	"aetna epo university of miami": {CarrierID: "car40887", Routing: RoutingNotAccepted},
+	// Bankers Fidelity
+	"bankers fidelity": {CarrierID: "car302222", Routing: RoutingAccepted},
 
-	// ── Tricare — car40921 (4 plans) ────────────────────────────────────
-	"tricare prime":    {CarrierID: "car40921", Routing: RoutingBachLicht, PreauthRequired: true},
-	"tricare select":   {CarrierID: "car40921", Routing: RoutingBachLicht},
-	"tricare for life": {CarrierID: "car40921", Routing: RoutingBachLicht},
-	"tricare forever":  {CarrierID: "car40921", Routing: RoutingBachLicht, PreauthRequired: true},
+	// Baylor Scott & White
+	"baylor scott and white":             {CarrierID: "car302397", Routing: RoutingAccepted},
+	"baylor scott and white health plan": {CarrierID: "car302397", Routing: RoutingAccepted},
 
-	// ── Standalone Carriers (1 plan each) ───────────────────────────────
-	"avmed medicare advantage": {CarrierID: "car301737", Routing: RoutingNotAccepted}, // EMI
-	"florida blue hmo":         {CarrierID: "car280750", Routing: RoutingNotAccepted}, // EMI
-	"eye america aao":          {CarrierID: "car308627", Routing: RoutingNotAccepted},
-	"meritain health":          {CarrierID: "car301578", Routing: RoutingBachOnly},
-	"avmed":                    {CarrierID: "car40890", Routing: RoutingBachLicht},
-	"oscar health":             {CarrierID: "car284233", Routing: RoutingBachLicht},
-	"florida medicaid":         {CarrierID: "car40899", Routing: RoutingAll},
-	"florida medicare":         {CarrierID: "car40900", Routing: RoutingAll},
-	"imagine health":           {CarrierID: "car308142", Routing: RoutingAll},
-	"medicaid":                 {CarrierID: "car303033", Routing: RoutingAll},
-	"molina medicaid":          {CarrierID: "car40912", Routing: RoutingAll},
-	"multiplan phcs":           {CarrierID: "car301648", Routing: RoutingAll},
-	"sunhealth":                {CarrierID: "car308086", Routing: RoutingAll},
-	"united healthcare global": {CarrierID: "car284971", Routing: RoutingAll},
+	// BCBS Texas
+	"bcbs of texas":                  {CarrierID: "car302193", Routing: RoutingAccepted},
+	"blue cross blue shield of texas": {CarrierID: "car302193", Routing: RoutingAccepted},
+	"bcbs medicare":                  {CarrierID: "car302196", Routing: RoutingAccepted},
+	"blue cross blue shield medicare": {CarrierID: "car302196", Routing: RoutingAccepted},
 
-	// ── Not Accepted at Spring Hill (Medical) ────────────────────────────
-	"care plus":          {CarrierID: "", Routing: RoutingNotAccepted},
-	"optimum healthcare": {CarrierID: "", Routing: RoutingNotAccepted},
-	"care health plus":   {CarrierID: "", Routing: RoutingNotAccepted},
+	// Behavioral health
+	"behavioral health systems": {CarrierID: "car302194", Routing: RoutingAccepted},
+
+	// Bind / Surest
+	"bind benefits": {CarrierID: "car302195", Routing: RoutingAccepted},
+	"surest":        {CarrierID: "car302169", Routing: RoutingAccepted},
+
+	// Boon-Chapman
+	"boon chapman": {CarrierID: "car302197", Routing: RoutingAccepted},
+
+	// Care N Care
+	"care n care": {CarrierID: "car302198", Routing: RoutingAccepted},
+
+	// Catasys
+	"catasys health": {CarrierID: "car302125", Routing: RoutingAccepted},
+
+	// CHAMPVA
+	"champva": {CarrierID: "car302199", Routing: RoutingAccepted},
+
+	// Cigna
+	"cigna":              {CarrierID: "car302200", Routing: RoutingAccepted},
+	"cigna healthspring": {CarrierID: "car302201", Routing: RoutingAccepted},
+
+	// Curative
+	"curative health plan": {CarrierID: "car302605", Routing: RoutingAccepted},
+
+	// Elips
+	"elips life insurance": {CarrierID: "car302124", Routing: RoutingAccepted},
+
+	// EMI
+	"emi health":      {CarrierID: "car302123", Routing: RoutingAccepted},
+	"emi health plan": {CarrierID: "car302123", Routing: RoutingAccepted},
+
+	// Employers Health Network
+	"employers health network": {CarrierID: "car302544", Routing: RoutingAccepted},
+
+	// First Health Network
+	"first health network": {CarrierID: "car302126", Routing: RoutingAccepted},
+
+	// GEHA
+	"geha": {CarrierID: "car302127", Routing: RoutingAccepted},
+
+	// Golden Rule
+	"golden rule": {CarrierID: "car302128", Routing: RoutingAccepted},
+
+	// Gravie
+	"gravie": {CarrierID: "car302130", Routing: RoutingAccepted},
+
+	// Group & Pension Administrators
+	"group and pension administrators": {CarrierID: "car302203", Routing: RoutingAccepted},
+
+	// Group Resources
+	"group resources": {CarrierID: "car302131", Routing: RoutingAccepted},
+
+	// Health Choice
+	"health choice": {CarrierID: "car302133", Routing: RoutingAccepted},
+
+	// Health Comp
+	"health comp": {CarrierID: "car302132", Routing: RoutingAccepted},
+
+	// Health Plan Inc
+	"health plan inc": {CarrierID: "car302136", Routing: RoutingAccepted},
+
+	// HealthSmart
+	"healthsmart preferred care": {CarrierID: "car302134", Routing: RoutingAccepted},
+
+	// Horizon NJ Health
+	"horizon nj health": {CarrierID: "car302135", Routing: RoutingAccepted},
+
+	// Humana
+	"humana": {CarrierID: "car302137", Routing: RoutingAccepted},
+
+	// Imagine 360
+	"imagine 360": {CarrierID: "car302139", Routing: RoutingAccepted},
+	"imagine360":  {CarrierID: "car302139", Routing: RoutingAccepted},
+
+	// Imperial
+	"imperial insurance":          {CarrierID: "car302549", Routing: RoutingAccepted},
+	"imperial insurance companies": {CarrierID: "car302549", Routing: RoutingAccepted},
+
+	// Insurance Benefit Systems
+	"insurance benefit systems": {CarrierID: "car302138", Routing: RoutingAccepted},
+
+	// KS Plan
+	"ks plan administrators": {CarrierID: "car302140", Routing: RoutingAccepted},
+
+	// Lucent Health
+	"lucent health": {CarrierID: "car302142", Routing: RoutingAccepted},
+
+	// Lumico
+	"lumico":                  {CarrierID: "car302141", Routing: RoutingAccepted},
+	"lumico insurance medicare": {CarrierID: "car302141", Routing: RoutingAccepted},
+
+	// Magellan Behavioral Health
+	"magellan behavioral health": {CarrierID: "car302144", Routing: RoutingAccepted},
+
+	// Manhattan Life
+	"manhattan life":                   {CarrierID: "car302148", Routing: RoutingAccepted},
+	"manhattan life insurance":         {CarrierID: "car302148", Routing: RoutingAccepted},
+	"manhattan life insurance company": {CarrierID: "car302148", Routing: RoutingAccepted},
+
+	// Marpai
+	"marpai":        {CarrierID: "car302143", Routing: RoutingAccepted},
+	"marpai health": {CarrierID: "car302150", Routing: RoutingAccepted},
+
+	// Medicaid Texas
+	"medicaid":       {CarrierID: "car302145", Routing: RoutingAccepted},
+	"medicaid texas": {CarrierID: "car302145", Routing: RoutingAccepted},
+	"texas medicaid": {CarrierID: "car302145", Routing: RoutingAccepted},
+
+	// Medicare
+	"medicare": {CarrierID: "car302146", Routing: RoutingAccepted},
+
+	// Meritain Health
+	"meritain":        {CarrierID: "car302147", Routing: RoutingAccepted},
+	"meritain health": {CarrierID: "car302147", Routing: RoutingAccepted},
+
+	// Molina (Texas)
+	"molina":                    {CarrierID: "car302149", Routing: RoutingAccepted},
+	"molina healthcare":         {CarrierID: "car302149", Routing: RoutingAccepted},
+	"molina healthcare of texas": {CarrierID: "car302149", Routing: RoutingAccepted},
+
+	// Mutual of Omaha
+	"mutual of omaha": {CarrierID: "car302151", Routing: RoutingAccepted},
+
+	// Nassau Life
+	"nassau life":                   {CarrierID: "car302153", Routing: RoutingAccepted},
+	"nassau life insurance":         {CarrierID: "car302153", Routing: RoutingAccepted},
+	"nassau life insurance company": {CarrierID: "car302153", Routing: RoutingAccepted},
+
+	// NALC
+	"naolc": {CarrierID: "car302152", Routing: RoutingAccepted},
+	"national association of letter carriers": {CarrierID: "car302152", Routing: RoutingAccepted},
+
+	// New Era Life
+	"new era life":                   {CarrierID: "car302154", Routing: RoutingAccepted},
+	"new era life insurance":         {CarrierID: "car302154", Routing: RoutingAccepted},
+	"new era life insurance company": {CarrierID: "car302154", Routing: RoutingAccepted},
+
+	// Old Surety
+	"old surety":      {CarrierID: "car302552", Routing: RoutingAccepted},
+	"old surety life": {CarrierID: "car302552", Routing: RoutingAccepted},
+
+	// Oscar
+	"oscar":                  {CarrierID: "car302156", Routing: RoutingAccepted},
+	"oscar health":           {CarrierID: "car302156", Routing: RoutingAccepted},
+	"oscar health insurance": {CarrierID: "car302156", Routing: RoutingAccepted},
+
+	// PHCS / Savility
+	"phcs savility":        {CarrierID: "car302158", Routing: RoutingAccepted},
+	"phcs savility payers": {CarrierID: "car302158", Routing: RoutingAccepted},
+
+	// Philadelphia American Life
+	"philadelphia american life": {CarrierID: "car302159", Routing: RoutingAccepted},
+
+	// Physicians Mutual
+	"physicians mutual":           {CarrierID: "car302559", Routing: RoutingAccepted},
+	"physicians mutual insurance": {CarrierID: "car302559", Routing: RoutingAccepted},
+
+	// PAI
+	"planned administrators": {CarrierID: "car302157", Routing: RoutingAccepted},
+	"pai":                    {CarrierID: "car302157", Routing: RoutingAccepted},
+
+	// PreferredOne
+	"preferred one": {CarrierID: "car302160", Routing: RoutingAccepted},
+	"preferredone":  {CarrierID: "car302160", Routing: RoutingAccepted},
+
+	// Premera Blue Cross
+	"premera blue cross": {CarrierID: "car302161", Routing: RoutingAccepted},
+
+	// Prominence Health Plan
+	"prominence health plan": {CarrierID: "car302162", Routing: RoutingAccepted},
+
+	// Railroad Medicare
+	"railroad medicare": {CarrierID: "car302163", Routing: RoutingAccepted},
+
+	// Reserve National
+	"reserve national":           {CarrierID: "car302164", Routing: RoutingAccepted},
+	"reserve national insurance": {CarrierID: "car302164", Routing: RoutingAccepted},
+
+	// Sana
+	"sana":          {CarrierID: "car302165", Routing: RoutingAccepted},
+	"sana benefits": {CarrierID: "car302165", Routing: RoutingAccepted},
+
+	// Scott & White
+	"scott and white":             {CarrierID: "car302170", Routing: RoutingAccepted},
+	"scott and white health plan": {CarrierID: "car302170", Routing: RoutingAccepted},
+
+	// Selman and Company
+	"selman and company": {CarrierID: "car302166", Routing: RoutingAccepted},
+
+	// State Farm
+	"state farm":           {CarrierID: "car302168", Routing: RoutingAccepted},
+	"state farm insurance": {CarrierID: "car302168", Routing: RoutingAccepted},
+
+	// Superior HealthPlan
+	"superior":            {CarrierID: "car302167", Routing: RoutingAccepted},
+	"superior healthplan": {CarrierID: "car302167", Routing: RoutingAccepted},
+
+	// Texas Schools Health Benefits
+	"texas schools health benefits": {CarrierID: "car302177", Routing: RoutingAccepted},
+
+	// The Health Plan
+	"the health plan": {CarrierID: "car302171", Routing: RoutingAccepted},
+
+	// Transamerica
+	"transamerica":               {CarrierID: "car302172", Routing: RoutingAccepted},
+	"transamerica life insurance": {CarrierID: "car302172", Routing: RoutingAccepted},
+
+	// Tricare
+	"tricare":                   {CarrierID: "car302173", Routing: RoutingAccepted},
+	"tricare east":              {CarrierID: "car302173", Routing: RoutingAccepted},
+	"tricare for life":          {CarrierID: "car302174", Routing: RoutingAccepted},
+	"tricare west":              {CarrierID: "car302175", Routing: RoutingAccepted},
+	"tricare west region":       {CarrierID: "car302175", Routing: RoutingAccepted},
+	"triwest":                   {CarrierID: "car302464", Routing: RoutingAccepted},
+	"triwest va ccn":            {CarrierID: "car302464", Routing: RoutingAccepted},
+
+	// Trustmark
+	"trustmark": {CarrierID: "car302176", Routing: RoutingAccepted},
+
+	// UnitedHealthcare family
+	"united healthcare":                  {CarrierID: "car302179", Routing: RoutingAccepted},
+	"united healthcare insurance":        {CarrierID: "car302179", Routing: RoutingAccepted},
+	"united healthcare optum":            {CarrierID: "car302155", Routing: RoutingAccepted},
+	"united healthcare shared services":  {CarrierID: "car302181", Routing: RoutingAccepted},
+	"united healthcare student resources": {CarrierID: "car302182", Routing: RoutingAccepted},
+	"united healthcare all savers":       {CarrierID: "car302180", Routing: RoutingAccepted},
+	"united behavioral health":           {CarrierID: "car302178", Routing: RoutingAccepted},
+	"umr":                                {CarrierID: "car302183", Routing: RoutingAccepted},
+	"united medical resources":           {CarrierID: "car302183", Routing: RoutingAccepted},
+
+	// Union Security
+	"union security":           {CarrierID: "car302186", Routing: RoutingAccepted},
+	"union security insurance": {CarrierID: "car302186", Routing: RoutingAccepted},
+
+	// United American
+	"united american":           {CarrierID: "car302184", Routing: RoutingAccepted},
+	"united american insurance": {CarrierID: "car302184", Routing: RoutingAccepted},
+
+	// USAA
+	"usaa": {CarrierID: "car302185", Routing: RoutingAccepted},
+
+	// WebTPA
+	"webtpa": {CarrierID: "car302188", Routing: RoutingAccepted},
+
+	// WellCare
+	"wellcare":             {CarrierID: "car302187", Routing: RoutingAccepted},
+	"wellcare health plan": {CarrierID: "car302187", Routing: RoutingAccepted},
+
+	// WellMed
+	"wellmed": {CarrierID: "car302202", Routing: RoutingAccepted},
+
+	// Other smaller carriers
+	"ace property and casualty": {CarrierID: "car302596", Routing: RoutingAccepted},
 }
 
-// CarrierRoutingMap maps AMD carrier IDs to routing rules for existing patients.
-// Used when we get the carrier ID from demographics.
-// Ambiguous carriers default to RoutingAll (most permissive).
-var CarrierRoutingMap = map[string]RoutingRule{
-	// NOT ACCEPTED (unambiguous carriers only)
-	"car281648": RoutingNotAccepted, // DOCTORS HEALTHCARE PLANS INC
-	"car40916":  RoutingNotAccepted, // PREFERRED CARE PARTNERS
-	"car301737": RoutingNotAccepted, // EYE MANAGEMENT INC (AvMed Medicare via EMI)
-	"car280750": RoutingNotAccepted, // EYE MANAGEMENT INC (FL Blue HMO via EMI)
-	"car303061": RoutingNotAccepted, // HUMANA PREMIER HMO
-	"car308627": RoutingNotAccepted, // EYECARE AMERICA AAO
-	// BACH ONLY
-	"car303033": RoutingBachOnly, // HUMANA MEDICAID
-	"car40906":  RoutingBachOnly, // HUMANA MEDICARE
-	"car303062": RoutingBachOnly, // HUMANA PPO POS
-	"car301578": RoutingBachOnly, // MERITAIN HEALTH
-	// BACH + LICHT
-	"car40890":  RoutingBachLicht, // AVMED
-	"car302890": RoutingBachLicht, // CIGNA MEDICARE ADVTG HEALTHSPRING
-	"car284233": RoutingBachLicht, // OSCAR INSURANCE COMPANY OF FLORIDA
-	"car284327": RoutingBachLicht, // TRICARE EAST
-	"car40921":  RoutingBachLicht, // TRICARE FOR LIFE
-	"car40922":  RoutingBachLicht, // TRICARE NORTH AND SOUTH REGIONS
-}
+// CarrierRoutingMap maps AMD carrier IDs back to routing rules for existing
+// patients (used when we read the carrier ID off the demographics response).
+// Built from InsuranceNameMap in init() so the two stay in sync.
+var CarrierRoutingMap = map[string]RoutingRule{}
 
-// AmbiguousCarriers are carrier IDs that span multiple routing tiers.
-// When we get these from demographics, we default to All 3 but flag it.
-var AmbiguousCarriers = map[string]bool{
-	"car40887":  true, // AETNA
-	"car40897":  true, // FLORIDA BLUE SHIELD
-	"car40907":  true, // ICARE / MEDICAID FAMILY
-	"car40912":  true, // MOLINA HEALTHCARE OF FLORIDA
-	"car40923":  true, // UNITED HEALTHCARE
-	"car301345": true, // CIGNA HMO
-	"car308175": true, // HUMANA CONSOLIDATED
-}
+// AmbiguousCarriers are carrier IDs that span multiple acceptance buckets.
+// Under Exult's binary routing model none are ambiguous yet; the map is
+// retained for forward compatibility (e.g., if a carrier later represents
+// both in-network and out-of-network plans we can flag it here).
+var AmbiguousCarriers = map[string]bool{}
 
 // InsuranceAliases maps common shorthand names to canonical InsuranceNameMap keys.
-// Catches what patients naturally say and what the LLM might truncate to.
 // Only alias when ALL plans under that shorthand share the same routing.
-// Do NOT alias ambiguous parent names (e.g., "molina" spans 3 routing tiers).
 var InsuranceAliases = map[string]string{
-	// Parent company shorthand → safest canonical name
-	"oscar":                         "oscar health",
-	"oscar insurance":               "oscar health",
-	"humana":                        "humana ppo",
-	"tricare":                       "tricare select",
-	"united":                        "united healthcare",
-	"uhc":                           "united healthcare",
-	"uhc medicare":                  "united healthcare aarp medicare",
-	"cigna miami dade":              "cigna miami dade public schools",
-	"miami dade public schools":     "cigna miami dade public schools",
-	"blue cross":                    "florida blue",
-	"bcbs":                          "florida blue",
-	"bcbs medicare hmo":             "florida blue medicare hmo",
-	"fl blue hmo":                   "florida blue hmo",
-	"fl blue select":                "florida blueselect",
-	"fl blue steward":               "florida blue steward tier 1",
-	"florida blue select":           "florida blueselect",
-	"florida blue steward":          "florida blue steward tier 1",
-	"medicare":                      "florida medicare",
-	"sunshine":                      "sunshine medicaid",
-	"sunshine health":               "sunshine medicaid",
-	"staywell":                      "staywell medicare",
-	"simply":                        "simply medicaid",
-	"simply healthcare":             "simply medicaid",
-	"simply health":                 "simply medicaid",
-	"simply health plans":           "simply medicaid",
-	"multiplan":                     "multiplan phcs",
-	"phcs":                          "multiplan phcs",
-	"imagine":                       "imagine health",
-	"envolve":                       "envolve vision",
-	"meritain":                      "meritain health",
-	"eye america":                   "eye america aao",
-	"preferred care":                "preferred care partners",
-	"community care":                "community care plan",
-	"doctors health":                "doctors health medicare",
-	"miami dade doctors health":     "doctors health medicare",
-	"miami dade doctors healthcare": "doctors health medicare",
-	"miami dade ddoctors health":    "doctors health medicare",
-	"miami childrens":               "miami childrens health plan",
-	"miami children's":              "miami childrens health plan",
-	"miami children's health plan":  "miami childrens health plan",
-	"miami children":                "miami childrens health plan",
-	"childrens medical":             "childrens medical services",
-	"children's medical":            "childrens medical services",
-	"children's medical services":   "childrens medical services",
-	"sun health":                    "sunhealth",
-	"duocomplete":                   "united healthcare dual complete",
-	"duo complete":                  "united healthcare dual complete",
-	"uhc dual complete":             "united healthcare dual complete",
-	"uhc choice":                    "united healthcare choice",
-	"icare health solutions":        "icare",
-	"eye care health":               "eye care health solutions",
-	"optimum":                       "optimum healthcare",
-	"care health":                   "care health plus",
-	"av med medicare":               "avmed medicare advantage",
-	"av med medicare advantage":     "avmed medicare advantage",
+	"uhc":                       "united healthcare",
+	"united":                    "united healthcare",
+	"united health care":        "united healthcare",
+	"unitedhealthcare":          "united healthcare",
+	"unitedhealth":              "united healthcare",
+	"bcbs":                      "bcbs of texas",
+	"blue cross":                "bcbs of texas",
+	"blue cross blue shield":    "bcbs of texas",
+	"blueshield":                "bcbs of texas",
+	"medicare bcbs":             "bcbs medicare",
+	"bsw":                       "baylor scott and white",
+	"baylor":                    "baylor scott and white",
+	"scottandwhite":             "scott and white",
+	"healthspring":              "cigna healthspring",
+	"cigna health spring":       "cigna healthspring",
+	"superior health":           "superior healthplan",
+	"superior health plan":      "superior healthplan",
+	"medicaid tx":               "medicaid texas",
+	"tx medicaid":               "medicaid texas",
+	"molina texas":              "molina healthcare of texas",
+	"surestbenefits":            "surest",
+	"surest benefits":           "surest",
+	"first health":              "first health network",
+	"healthsmart":               "healthsmart preferred care",
+	"aarp":                      "aarp supplemental",
+	"manhattan":                 "manhattan life",
+	"old surety life ins":       "old surety",
+	"phcs":                      "phcs savility",
+	"pai inc":                   "pai",
+	"meritain hlth":             "meritain health",
+	"tricare prime":             "tricare east",
+	"tricare select":            "tricare east",
+	"tricare forever":           "tricare for life",
 }
 
-// VisionInsuranceNameMap maps accepted routine-vision insurance buckets to AMD carrier IDs.
-// It is used only when a request explicitly asks for routine-vision coverage.
-var VisionInsuranceNameMap = map[string]InsuranceEntry{
-	"vsp":                     {CarrierID: "car280695", Routing: RoutingOpticalOnly},
-	"eyemed":                  {CarrierID: "car280684", Routing: RoutingOpticalOnly},
-	"nva":                     {CarrierID: "car308794", Routing: RoutingOpticalOnly},
-	"davis":                   {CarrierID: "car280612", Routing: RoutingOpticalOnly},
-	"spectera":                {CarrierID: "car308790", Routing: RoutingOpticalOnly},
-	"solstice":                {CarrierID: "car301652", Routing: RoutingOpticalOnly},
-	"icare":                   {CarrierID: "car40907", Routing: RoutingOpticalOnly},
-	"guardian":                {CarrierID: "car308792", Routing: RoutingOpticalOnly},
-	"alivi":                   {CarrierID: "car308796", Routing: RoutingOpticalOnly},
-	"premier":                 {CarrierID: "car281317", Routing: RoutingOpticalOnly},
-	"envolve":                 {CarrierID: "car281245", Routing: RoutingOpticalOnly},
-	"sunhealth":               {CarrierID: "car308791", Routing: RoutingOpticalOnly},
-	"sunhealth discount plan": {CarrierID: "car308791", Routing: RoutingOpticalOnly},
-}
+// VisionInsuranceNameMap maps accepted routine-vision insurance buckets to
+// AMD carrier IDs. Exult does not currently run a dedicated optical column
+// (no office has RoutingOpticalOnly), so this map is intentionally empty —
+// the optical lane is preserved in the type system but turned off in data.
+//
+// TODO: When Exult adds routine-vision scheduling, populate this map with
+// the vision-only carriers (VSP, EyeMed, etc.) and stand up an optical
+// column at the relevant office(s).
+var VisionInsuranceNameMap = map[string]InsuranceEntry{}
 
-// VisionInsuranceAliases maps patient-facing routine-vision plan names to the
-// billing buckets above, based on the vision insurance workbook.
-var VisionInsuranceAliases = map[string]string{
-	"eye med":                        "eyemed",
-	"eye med vision":                 "eyemed",
-	"eye med vision care":            "eyemed",
-	"national vision":                "nva",
-	"national vision administrators": "nva",
-	"davis vision":                   "davis",
-	"spectera vision":                "spectera",
-	"soltice":                        "solstice",
-	"solstice vision":                "solstice",
-	"guardian vision":                "guardian",
-	"alivi health":                   "alivi",
-	"envolve vision":                 "envolve",
-	"sun health":                     "sunhealth",
-	"sunhealth vision":               "sunhealth",
+// VisionInsuranceAliases maps patient-facing routine-vision plan names to
+// the billing buckets above. Empty until Exult enables routine-vision.
+var VisionInsuranceAliases = map[string]string{}
 
-	// VSP
-	"metlife":           "vsp",
-	"liberty financial": "vsp",
-	"lincoln financial": "vsp",
-	"lincoln finacial":  "vsp",
-
-	// EyeMed
-	"humana": "eyemed",
-	"aetna":  "eyemed",
-	"unum":   "eyemed",
-	"cigna":  "eyemed",
-
-	// Davis
-	"superior":     "davis",
-	"florida blue": "davis",
-	"blueview":     "davis",
-	"blue view":    "davis",
-	"versant":      "davis",
-
-	// Spectera
-	"united healthcare":  "spectera",
-	"united health care": "spectera",
-	"united vision":      "spectera",
-
-	// iCare
-	"humana gold plus":    "icare",
-	"simply medicare":     "icare",
-	"simply medicaid":     "icare",
-	"simply medcaid":      "icare",
-	"freedom":             "icare",
-	"optimum":             "icare",
-	"optimum healthcare":  "icare",
-	"aetna better health": "icare",
-	"avmed":               "icare",
-
-	// Envolve
-	"ambetter":                      "envolve",
-	"ambetter from sunshine health": "envolve",
-	"sunshine":                      "envolve",
-
-	// Premier
-	"amerihealth": "premier",
-	"devoted":     "premier",
-
-	// Alivi
-	"careplus":  "alivi",
-	"care plus": "alivi",
+func init() {
+	for _, entry := range InsuranceNameMap {
+		if entry.CarrierID == "" {
+			continue
+		}
+		// Last write wins; all current entries map to RoutingAccepted so
+		// collisions are benign.
+		CarrierRoutingMap[entry.CarrierID] = entry.Routing
+	}
 }
 
 func lookupInsuranceEntry(name string, entries map[string]InsuranceEntry, aliases map[string]string) (InsuranceEntry, string, bool) {
@@ -359,60 +437,11 @@ func LookupInsuranceForCoverage(name string, mode InsuranceMode) (InsuranceEntry
 	return LookupInsurance(name)
 }
 
-var crystalRiverRejectedMedicalPlans = map[string]bool{
-	// Crystal River inherits the Spring Hill medical rejection list from
-	// InsuranceNameMap and adds the plans/families below.
-	"aetna better health":            true,
-	"aetna better health of florida": true,
-	"aetna healthy kids":             true,
-	"ambetter":                       true,
-	"ambetter premier":               true,
-	"ambetter select":                true,
-	"ambetter value":                 true,
-	"community care plan":            true,
-	"florida community care":         true,
-	"florida complete care":          true,
-	"florida medicaid":               true,
-	"humana healthy horizons":        true,
-	"medicaid":                       true,
-	"molina medicaid":                true,
-	"simply medicaid":                true,
-	"staywell medicare":              true,
-	"sunshine medicaid":              true,
-	"vivida":                         true,
-}
-
-var crystalRiverRejectedCarrierIDs = map[string]bool{
-	"car281245": true, // Ambetter / Staywell / Sunshine family
-	"car303033": true, // Medicaid / Humana Medicaid legacy bucket
-	"car40899":  true, // Florida Medicaid
-	"car40907":  true, // iCare / Medicaid family
-	"car40912":  true, // Molina Medicaid
-}
-
-var ambiguousDemographicCarrierNames = map[string]bool{
-	"aetna":                  true,
-	"bcbs":                   true,
-	"blue cross":             true,
-	"blue cross blue shield": true,
-	"cigna":                  true,
-	"florida blue":           true,
-	"humana":                 true,
-	"molina":                 true,
-	"uhc":                    true,
-	"united":                 true,
-	"united health care":     true,
-	"united healthcare":      true,
-}
-
-func applyOfficeMedicalInsurancePolicy(entry InsuranceEntry, canonicalName string, office *OfficeConfig) InsuranceEntry {
-	if office == nil || office.ID != "crystal_river" {
-		return entry
-	}
-	if crystalRiverRejectedMedicalPlans[canonicalName] {
-		entry.Routing = RoutingNotAccepted
-		entry.PreauthRequired = false
-	}
+// applyOfficeMedicalInsurancePolicy is a hook for office-specific medical
+// acceptance overrides. Today both Exult offices accept the same carriers so
+// this is a no-op; the hook is kept so that office-specific rejections can
+// be added later without re-plumbing every call site.
+func applyOfficeMedicalInsurancePolicy(entry InsuranceEntry, _ string, _ *OfficeConfig) InsuranceEntry {
 	return entry
 }
 
@@ -446,9 +475,12 @@ func InsuranceModeForCoverage(coverageType string) InsuranceMode {
 	}
 }
 
-// RoutingForCarrierID returns the routing rule for a carrier ID from demographics.
-// Returns the rule and whether the carrier is ambiguous (shared across tiers).
-// Unknown carrier IDs default to RoutingAll (most permissive).
+// RoutingForCarrierID returns the routing rule for a carrier ID read from
+// demographics. Returns the rule and whether the carrier spans multiple
+// acceptance buckets (today: always false under Exult's binary model).
+// Unknown carrier IDs default to RoutingAccepted (most permissive) so that
+// new patients don't get rejected just because their carrier hasn't been
+// catalogued yet.
 func RoutingForCarrierID(carrierID string) (RoutingRule, bool) {
 	ambiguous := AmbiguousCarriers[carrierID]
 
@@ -456,26 +488,22 @@ func RoutingForCarrierID(carrierID string) (RoutingRule, bool) {
 		return rule, ambiguous
 	}
 
-	// Unknown or ambiguous carriers default to all three
-	return RoutingAll, ambiguous
+	// Unknown carrier — default to accepted; let the front desk catch any
+	// edge cases at check-in rather than refusing the appointment.
+	return RoutingAccepted, ambiguous
 }
 
 // RoutingForCarrierIDAtOffice applies office-specific medical acceptance rules
 // to the demographics carrier-ID fallback used for existing patients.
-func RoutingForCarrierIDAtOffice(carrierID string, office *OfficeConfig) (RoutingRule, bool) {
-	if office != nil && office.ID == "crystal_river" && crystalRiverRejectedCarrierIDs[carrierID] {
-		return RoutingNotAccepted, false
-	}
+func RoutingForCarrierIDAtOffice(carrierID string, _ *OfficeConfig) (RoutingRule, bool) {
 	return RoutingForCarrierID(carrierID)
 }
 
-// RoutingForDemographicInsurance prefers AMD's carrier name when available, then
-// falls back to carrier ID. Carrier IDs can represent mixed accepted/rejected plans.
+// RoutingForDemographicInsurance prefers AMD's carrier name when available,
+// then falls back to carrier ID. Office-specific overrides flow through
+// applyOfficeMedicalInsurancePolicy (currently a no-op for Exult).
 func RoutingForDemographicInsurance(carrierID, carrierName string, office *OfficeConfig) (RoutingRule, bool) {
 	if entry, canonicalName, ok := lookupInsuranceEntry(carrierName, InsuranceNameMap, InsuranceAliases); ok {
-		if AmbiguousCarriers[carrierID] && ambiguousDemographicCarrierNames[NormalizeForLookup(carrierName)] {
-			return RoutingForCarrierIDAtOffice(carrierID, office)
-		}
 		entry = applyOfficeMedicalInsurancePolicy(entry, canonicalName, office)
 		return entry.Routing, false
 	}
@@ -484,20 +512,17 @@ func RoutingForDemographicInsurance(carrierID, carrierName string, office *Offic
 }
 
 // ParseRoutingRule converts a string back to a typed RoutingRule.
-// Used by the availability handler to parse the routing param from the request.
+// Unknown values default to RoutingAccepted so callers fall through to the
+// medical lane rather than RoutingNotAccepted.
 func ParseRoutingRule(s string) RoutingRule {
 	switch RoutingRule(s) {
 	case RoutingNotAccepted:
 		return RoutingNotAccepted
-	case RoutingBachOnly:
-		return RoutingBachOnly
-	case RoutingBachLicht:
-		return RoutingBachLicht
-	case RoutingAll:
-		return RoutingAll
+	case RoutingAccepted:
+		return RoutingAccepted
 	case RoutingOpticalOnly:
 		return RoutingOpticalOnly
 	default:
-		return RoutingAll
+		return RoutingAccepted
 	}
 }

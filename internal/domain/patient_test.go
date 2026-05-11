@@ -111,14 +111,13 @@ func TestLookupInsurance(t *testing.T) {
 		wantRouting RoutingRule
 		wantFound   bool
 	}{
-		{"exact match lowercase", "humana medicare", "car308175", RoutingBachOnly, true},
-		{"case insensitive", "HUMANA MEDICARE", "car308175", RoutingBachOnly, true},
-		{"with whitespace", "  Aetna  ", "car40887", RoutingAll, true},
-		{"all three default", "Florida Blue", "car40897", RoutingAll, true},
-		{"bach + licht", "Tricare Prime", "car40921", RoutingBachLicht, true},
-		{"not accepted", "Molina Marketplace", "car308175", RoutingNotAccepted, true},
-		{"alias match", "Oscar", "car284233", RoutingBachLicht, true},
-		{"alias shorthand", "Humana", "car308175", RoutingBachOnly, true},
+		{"exact match lowercase", "humana", "car302137", RoutingAccepted, true},
+		{"case insensitive", "HUMANA", "car302137", RoutingAccepted, true},
+		{"with whitespace", "  Aetna  ", "car302190", RoutingAccepted, true},
+		{"medicare", "Medicare", "car302146", RoutingAccepted, true},
+		{"tricare east", "Tricare East", "car302173", RoutingAccepted, true},
+		{"alias uhc", "UHC", "car302179", RoutingAccepted, true},
+		{"alias bcbs", "BCBS", "car302193", RoutingAccepted, true},
 		{"unknown carrier", "unknown", "", "", false},
 		{"empty string", "", "", "", false},
 	}
@@ -146,17 +145,20 @@ func TestLookupInsurance_AgentCanonicalAcceptedPlans(t *testing.T) {
 		input  string
 		wantID string
 	}{
-		{"Children's Medical Services", "car281245"},
-		{"Aetna Commercial", "car40887"},
-		{"Aetna PPO", "car40887"},
-		{"Aetna Managed Choice", "car40887"},
-		{"Aetna Medicare", "car40887"},
-		{"Aetna Medicare PPO", "car40887"},
+		{"Aetna", "car302190"},
+		{"Cigna", "car302200"},
+		{"Cigna Healthspring", "car302201"},
+		{"BCBS of Texas", "car302193"},
+		{"BCBS Medicare", "car302196"},
+		{"Humana", "car302137"},
+		{"United Healthcare", "car302179"},
+		{"UMR", "car302183"},
+		{"Tricare East", "car302173"},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.input, func(t *testing.T) {
-			entry, found := LookupInsuranceForCoverageAtOffice(tt.input, InsuranceModeMedical, &OfficeConfig{ID: "crystal_river"})
+			entry, found := LookupInsuranceForCoverageAtOffice(tt.input, InsuranceModeMedical, &OfficeConfig{ID: "sherman"})
 			if !found {
 				t.Fatalf("LookupInsuranceForCoverageAtOffice(%q) found = false, want true", tt.input)
 			}
@@ -171,37 +173,25 @@ func TestLookupInsurance_AgentCanonicalAcceptedPlans(t *testing.T) {
 }
 
 func TestLookupInsuranceForCoverage_RoutineVision(t *testing.T) {
+	// Exult does not yet operate a routine-vision lane; the vision map is
+	// intentionally empty. Every vision-mode lookup should return found=false
+	// so callers can return a "routine vision not supported" message.
 	tests := []struct {
-		name      string
-		input     string
-		wantID    string
-		wantFound bool
+		name  string
+		input string
 	}{
-		{"top level VSP", "VSP", "car280695", true},
-		{"misspelled Solstice", "Soltice", "car301652", true},
-		{"VSP alias", "Lincoln Finacial", "car280695", true},
-		{"EyeMed alias", "Humana", "car280684", true},
-		{"Davis alias", "Florida Blue", "car280612", true},
-		{"Spectera alias", "United Health Care", "car308790", true},
-		{"iCare alias", "Simply Medcaid", "car40907", true},
-		{"Alivi alias", "CarePlus", "car308796", true},
-		{"medical not accepted becomes vision bucket", "Optimum", "car40907", true},
-		{"unknown carrier", "unknown", "", false},
+		{"VSP", "VSP"},
+		{"EyeMed", "EyeMed"},
+		{"Davis Vision", "Davis Vision"},
+		{"Spectera", "Spectera"},
+		{"unknown carrier", "unknown"},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			entry, gotFound := LookupInsuranceForCoverage(tt.input, InsuranceModeVision)
-			if gotFound != tt.wantFound {
-				t.Errorf("LookupInsuranceForCoverage(%q, vision) found = %v, want %v", tt.input, gotFound, tt.wantFound)
-			}
+			_, gotFound := LookupInsuranceForCoverage(tt.input, InsuranceModeVision)
 			if gotFound {
-				if entry.CarrierID != tt.wantID {
-					t.Errorf("LookupInsuranceForCoverage(%q, vision) carrierID = %q, want %q", tt.input, entry.CarrierID, tt.wantID)
-				}
-				if entry.Routing != RoutingOpticalOnly {
-					t.Errorf("LookupInsuranceForCoverage(%q, vision) routing = %q, want %q", tt.input, entry.Routing, RoutingOpticalOnly)
-				}
+				t.Errorf("LookupInsuranceForCoverage(%q, vision) found = true; Exult vision map is empty, expected false", tt.input)
 			}
 		})
 	}

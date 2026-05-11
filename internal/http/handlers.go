@@ -92,7 +92,7 @@ func NewHandlers(tm *auth.TokenManager, amdClient *clients.AdvancedMDClient, amd
 }
 
 // resolveOffice resolves an office name to its config.
-// Empty name defaults to Spring Hill for backward compatibility.
+// Empty name defaults to McKinney.
 func resolveOffice(officeName string) (*domain.OfficeConfig, error) {
 	if officeName == "" {
 		return domain.DefaultOffice(), nil
@@ -239,7 +239,7 @@ func (h *Handlers) HandleAddPatient(w http.ResponseWriter, r *http.Request) {
 	if insuranceMode == domain.InsuranceModeVision && !officeSupportsRouting(office, domain.RoutingOpticalOnly) {
 		json.NewEncoder(w).Encode(AddPatientResponse{
 			Status:  "error",
-			Message: fmt.Sprintf("Routine vision coverage is not supported at %s. Route the patient to Spring Hill routine vision scheduling.", office.DisplayName),
+			Message: fmt.Sprintf("Routine vision coverage is not supported at %s.", office.DisplayName),
 		})
 		return
 	}
@@ -332,11 +332,9 @@ func (h *Handlers) HandleAddPatient(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Pediatric override: under-18 patients → office pediatric routing
+	// Exult does not gate routing by age — all accepted insurances flow
+	// through the standard routing lane regardless of minor status.
 	routing := insEntry.Routing
-	if insuranceMode == domain.InsuranceModeMedical && domain.IsMinor(normalizedDOB) && routing != domain.RoutingNotAccepted {
-		routing = office.PediatricRouting
-	}
 
 	json.NewEncoder(w).Encode(AddPatientResponse{
 		Status:           "created",
@@ -536,12 +534,7 @@ func (h *Handlers) HandleVerifyPatient(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 
-		// Pediatric override: under-18 patients → office pediatric routing
-		if domain.IsMinor(p.DOB) && resp.Routing != "" && resp.Routing != string(domain.RoutingNotAccepted) {
-			resp.Routing = string(office.PediatricRouting)
-			resp.AllowedProviders = office.ProvidersForRouting(office.PediatricRouting)
-			resp.RoutingAmbiguous = false
-		}
+		// Exult does not gate routing by age.
 
 		json.NewEncoder(w).Encode(resp)
 		return
@@ -588,12 +581,7 @@ func (h *Handlers) HandleVerifyPatient(w http.ResponseWriter, r *http.Request) {
 						}
 					}
 
-					// Pediatric override: under-18 patients → office pediatric routing
-					if domain.IsMinor(p.DOB) && resp.Routing != "" && resp.Routing != string(domain.RoutingNotAccepted) {
-						resp.Routing = string(office.PediatricRouting)
-						resp.AllowedProviders = office.ProvidersForRouting(office.PediatricRouting)
-						resp.RoutingAmbiguous = false
-					}
+					// Exult does not gate routing by age.
 
 					json.NewEncoder(w).Encode(resp)
 					return
@@ -638,9 +626,9 @@ type PatientApptDetail struct {
 	ID        int    `json:"id"`                 // AMD appointment ID — for cancel_appt
 	Date      string `json:"date"`               // Human-readable (e.g., "Wednesday, March 18, 2026")
 	Time      string `json:"time"`               // e.g., "12:00 PM"
-	Provider  string `json:"provider,omitempty"` // e.g., "Dr. Austin Bach"
+	Provider  string `json:"provider,omitempty"` // e.g., "Dr. Deepika Bhargava"
 	Type      string `json:"type,omitempty"`     // e.g., "New Adult Medical"
-	Facility  string `json:"facility,omitempty"` // e.g., "Abita Eye Group Spring Hill"
+	Facility  string `json:"facility,omitempty"` // e.g., "Exult Healthcare McKinney"
 	Confirmed bool   `json:"confirmed"`          // Whether the appointment has been confirmed
 }
 
@@ -843,12 +831,7 @@ func (h *Handlers) HandlePatientLookup(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	// Pediatric override
-	if domain.IsMinor(patient.DOB) && resp.Routing != "" && resp.Routing != string(domain.RoutingNotAccepted) {
-		resp.Routing = string(office.PediatricRouting)
-		resp.AllowedProviders = office.ProvidersForRouting(office.PediatricRouting)
-		resp.RoutingAmbiguous = false
-	}
+	// Exult does not gate routing by age.
 
 	// Fetch appointments
 	appts, err := h.fetchUpcomingAppointments(r.Context(), tokenData, patient.ID, office)
@@ -1151,8 +1134,10 @@ func (h *Handlers) HandleBookAppointment(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	// A Spring Hill routine-vision column is part of the office, but not part of
-	// normal medical routing. Require the same routing lane used for availability.
+	// Enforce the same routing lane used by /availability so the column
+	// we book matches the lane the agent presented to the patient. For
+	// Exult this is a binary medical/optical split; optical_only is
+	// reserved for future routine-vision columns.
 	routingRule := domain.ParseRoutingRule(req.Routing)
 	routingColumns := office.ColumnsForRouting(routingRule)
 	if routingColumns == nil {
@@ -1263,8 +1248,8 @@ func (h *Handlers) HandleBookAppointment(w http.ResponseWriter, r *http.Request)
 type AvailabilityRequest struct {
 	Date            string `json:"date"`            // Required: YYYY-MM-DD format
 	Provider        string `json:"provider"`        // Optional: filter by provider name
-	Office          string `json:"office"`          // Optional: filter by office name (e.g., "Spring Hill", "Hollywood")
-	Routing         string `json:"routing"`         // Optional: routing rule from verify/add-patient (e.g., "bach_only")
+	Office          string `json:"office"`          // Optional: filter by office name (e.g., "McKinney", "Sherman")
+	Routing         string `json:"routing"`         // Optional: routing rule from verify/add-patient (e.g., "accepted")
 	PreauthRequired bool   `json:"preauthRequired"` // Optional: if true, enforces 14-day minimum lead time
 }
 
@@ -1392,8 +1377,8 @@ func (h *Handlers) HandleGetAvailability(w http.ResponseWriter, r *http.Request)
 		allowedColumns = append(allowedColumns, col)
 	}
 
-	// Apply routing filter. Empty/unknown routing defaults to RoutingAll,
-	// which deliberately excludes Spring Hill's routine-vision column.
+	// Apply routing filter. Empty/unknown routing defaults to RoutingAccepted,
+	// which deliberately excludes any future optical-only column.
 	allowedColumns = filterColumnsForRouting(allowedColumns, office, effectiveRouting)
 
 	// Determine location name for response
@@ -1718,7 +1703,7 @@ func (h *Handlers) HandleUpdateInsurance(w http.ResponseWriter, r *http.Request)
 	if insuranceMode == domain.InsuranceModeVision && !officeSupportsRouting(office, domain.RoutingOpticalOnly) {
 		json.NewEncoder(w).Encode(UpdateInsuranceResponse{
 			Status:  "error",
-			Message: fmt.Sprintf("Routine vision coverage is not supported at %s. Route the patient to Spring Hill routine vision scheduling.", office.DisplayName),
+			Message: fmt.Sprintf("Routine vision coverage is not supported at %s.", office.DisplayName),
 		})
 		return
 	}

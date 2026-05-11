@@ -23,8 +23,8 @@ func availabilityCmd() *cobra.Command {
 		Use:   "availability",
 		Short: "Check available appointment slots",
 		Example: `  amd availability --date 2026-03-20
-  amd availability --date 2026-03-20 --provider Bach
-  amd availability --date 2026-03-20 --office spring_hill --routing bach_only --preauth`,
+  amd availability --date 2026-03-20 --provider Bhargava
+  amd availability --date 2026-03-20 --office mckinney --routing accepted --preauth`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if date == "" {
 				return fmt.Errorf("--date is required (YYYY-MM-DD format)")
@@ -108,8 +108,8 @@ func availabilityCmd() *cobra.Command {
 				allowedColumns = append(allowedColumns, col)
 			}
 
-			// Routing filter. Empty/unknown routing defaults to RoutingAll,
-			// which excludes Spring Hill routine-vision columns.
+			// Routing filter. Empty/unknown routing defaults to RoutingAccepted,
+			// which excludes any optical-only columns.
 			routingColumns := officeConfig.ColumnsForRouting(domain.ParseRoutingRule(routing))
 			if routingColumns != nil {
 				var filtered []domain.SchedulerColumn
@@ -271,8 +271,8 @@ func availabilityCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&date, "date", "", "Date to check (YYYY-MM-DD, required)")
 	cmd.Flags().StringVar(&provider, "provider", "", "Filter by provider name")
-	cmd.Flags().StringVar(&office, "office", "", "Office name (e.g., spring_hill)")
-	cmd.Flags().StringVar(&routing, "routing", "", "Routing rule: bach_only, bach_licht, all_three, optical_only")
+	cmd.Flags().StringVar(&office, "office", "", "Office name (e.g., mckinney)")
+	cmd.Flags().StringVar(&routing, "routing", "", "Routing rule: accepted, optical_only, not_accepted")
 	cmd.Flags().BoolVar(&preauthRequired, "preauth", false, "Enforce 14-day minimum lead time")
 
 	return cmd
